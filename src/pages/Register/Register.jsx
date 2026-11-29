@@ -1,7 +1,40 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../../context/Authentication/useAuth";
-import { validateEmail, validatePassword } from "../../context/Authentication/authValidation";
+import {
+  validateConfirmPassword,
+  validateEmail,
+  validateFullName,
+  validatePassword,
+  validatePhone,
+  validateProfilePicture,
+  validateTerms,
+} from "../../context/Authentication/authValidation";
+import ProfilePictureInput from "./components/ProfilePictureInput";
+
+const FIELD_VALIDATORS = {
+  fullName: (data) => validateFullName(data.fullName),
+  email: (data) => validateEmail(data.email),
+  phone: (data) => validatePhone(data.phone),
+  password: (data) => validatePassword(data.password),
+  confirmPassword: (data) => validateConfirmPassword(data.password, data.confirmPassword),
+  acceptedTerms: (data) => validateTerms(data.acceptedTerms),
+};
+
+function inputClass(hasError, extra = "") {
+  return `w-full bg-[#0F172A] border rounded-xl px-4 py-3 ${extra} text-white placeholder:text-slate-500 outline-none transition ${
+    hasError ? "border-red-400" : "border-slate-700 focus:border-[#22D3EE]"
+  }`;
+}
+
+function FieldError({ message }) {
+  if (!message) return null;
+  return (
+    <p role="alert" className="mt-2 text-sm text-red-400">
+      {message}
+    </p>
+  );
+}
 
 export default function Register() {
   const { register } = useAuth();
@@ -13,26 +46,58 @@ export default function Register() {
     phone: "",
     password: "",
     confirmPassword: "",
+    acceptedTerms: false,
   });
-  const [error, setError] = useState("");
+  const [errors, setErrors] = useState({});
+  const [profilePicture, setProfilePicture] = useState(null);
+  const [profilePreview, setProfilePreview] = useState("");
+  const [pictureError, setPictureError] = useState("");
+
+  useEffect(() => {
+    return () => {
+      if (profilePreview) URL.revokeObjectURL(profilePreview);
+    };
+  }, [profilePreview]);
 
   const handleChange = (e) => {
-    setFormData({ ...formData, [e.target.name]: e.target.value });
-    setError("");
+    const { name, value, type, checked } = e.target;
+    const nextData = { ...formData, [name]: type === "checkbox" ? checked : value };
+    setFormData(nextData);
+
+    setErrors((prev) => {
+      const next = { ...prev };
+      for (const field of Object.keys(prev)) {
+        if (prev[field]) next[field] = FIELD_VALIDATORS[field](nextData);
+      }
+      return next;
+    });
+  };
+
+  const handlePictureSelect = (file) => {
+    const message = validateProfilePicture(file);
+    setPictureError(message);
+    if (message) return;
+    setProfilePicture(file);
+    setProfilePreview(URL.createObjectURL(file));
+  };
+
+  const handlePictureRemove = () => {
+    setProfilePicture(null);
+    setProfilePreview("");
+    setPictureError("");
   };
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (formData.password !== formData.confirmPassword) {
-      setError("كلمتا المرور غير متطابقتين");
-      return;
+
+    const newErrors = {};
+    for (const [field, validate] of Object.entries(FIELD_VALIDATORS)) {
+      newErrors[field] = validate(formData);
     }
-    const message = validateEmail(formData.email) || validatePassword(formData.password);
-    if (message) {
-      setError(message);
-      return;
-    }
-    register(formData);
+    setErrors(newErrors);
+    if (pictureError || Object.values(newErrors).some(Boolean)) return;
+
+    register({ ...formData, profilePicture });
   };
 
   return (
@@ -57,7 +122,14 @@ export default function Register() {
             <p className="text-slate-400 text-sm mt-2">انضم إلى AutoCare وابدأ الاهتمام بسيارتك</p>
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form onSubmit={handleSubmit} noValidate className="space-y-4">
+            <ProfilePictureInput
+              previewUrl={profilePreview}
+              error={pictureError}
+              onSelect={handlePictureSelect}
+              onRemove={handlePictureRemove}
+            />
+
             <div>
               <label className="block text-sm font-semibold text-slate-200 mb-2">الاسم بالكامل</label>
               <input
@@ -66,10 +138,10 @@ export default function Register() {
                 value={formData.fullName}
                 onChange={handleChange}
                 placeholder="أدخل اسمك بالكامل"
-                required
-                minLength={3}
-                className="w-full bg-[#0F172A] border border-slate-700 rounded-xl px-4 py-3 text-white placeholder:text-slate-500 outline-none focus:border-[#22D3EE] transition"
+                aria-invalid={Boolean(errors.fullName)}
+                className={inputClass(errors.fullName)}
               />
+              <FieldError message={errors.fullName} />
             </div>
 
             <div>
@@ -80,9 +152,10 @@ export default function Register() {
                 value={formData.email}
                 onChange={handleChange}
                 placeholder="example@email.com"
-                required
-                className="w-full bg-[#0F172A] border border-slate-700 rounded-xl px-4 py-3 text-white placeholder:text-slate-500 outline-none focus:border-[#22D3EE] transition"
+                aria-invalid={Boolean(errors.email)}
+                className={inputClass(errors.email)}
               />
+              <FieldError message={errors.email} />
             </div>
 
             <div>
@@ -93,11 +166,10 @@ export default function Register() {
                 value={formData.phone}
                 onChange={handleChange}
                 placeholder="01xxxxxxxxx"
-                required
-                pattern="01[0-2,5]{1}[0-9]{8}"
-                title="أدخل رقم موبايل مصري صحيح"
-                className="w-full bg-[#0F172A] border border-slate-700 rounded-xl px-4 py-3 text-white placeholder:text-slate-500 outline-none focus:border-[#22D3EE] transition"
+                aria-invalid={Boolean(errors.phone)}
+                className={inputClass(errors.phone)}
               />
+              <FieldError message={errors.phone} />
             </div>
 
             <div>
@@ -109,9 +181,8 @@ export default function Register() {
                   value={formData.password}
                   onChange={handleChange}
                   placeholder="8 أحرف على الأقل"
-                  required
-                  minLength={8}
-                  className="w-full bg-[#0F172A] border border-slate-700 rounded-xl px-4 py-3 pl-16 text-white placeholder:text-slate-500 outline-none focus:border-[#22D3EE] transition"
+                  aria-invalid={Boolean(errors.password)}
+                  className={inputClass(errors.password, "pl-16")}
                 />
                 <button
                   type="button"
@@ -121,6 +192,7 @@ export default function Register() {
                   {showPassword ? "إخفاء" : "إظهار"}
                 </button>
               </div>
+              <FieldError message={errors.password} />
             </div>
 
             <div>
@@ -132,8 +204,8 @@ export default function Register() {
                   value={formData.confirmPassword}
                   onChange={handleChange}
                   placeholder="أعد كتابة كلمة المرور"
-                  required
-                  className="w-full bg-[#0F172A] border border-slate-700 rounded-xl px-4 py-3 pl-16 text-white placeholder:text-slate-500 outline-none focus:border-[#22D3EE] transition"
+                  aria-invalid={Boolean(errors.confirmPassword)}
+                  className={inputClass(errors.confirmPassword, "pl-16")}
                 />
                 <button
                   type="button"
@@ -143,16 +215,22 @@ export default function Register() {
                   {showConfirmPassword ? "إخفاء" : "إظهار"}
                 </button>
               </div>
+              <FieldError message={errors.confirmPassword} />
             </div>
 
-            {error && (
-              <p className="text-red-400 text-sm bg-red-400/10 p-3 rounded-lg">{error}</p>
-            )}
-
-            <label className="flex items-start gap-2 text-sm text-slate-400 cursor-pointer">
-              <input type="checkbox" required className="mt-1 accent-blue-600" />
-              <span>أوافق على شروط الاستخدام وسياسة الخصوصية</span>
-            </label>
+            <div>
+              <label className="flex items-start gap-2 text-sm text-slate-400 cursor-pointer">
+                <input
+                  type="checkbox"
+                  name="acceptedTerms"
+                  checked={formData.acceptedTerms}
+                  onChange={handleChange}
+                  className="mt-1 accent-blue-600"
+                />
+                <span>أوافق على شروط الاستخدام وسياسة الخصوصية</span>
+              </label>
+              <FieldError message={errors.acceptedTerms} />
+            </div>
 
             <button
               type="submit"

@@ -32,8 +32,8 @@ export default function AuthProvider({ children }) {
   }
 
   // Connect with backend registration here
-  function register({ fullName, email: newEmail }) {
-    login({ name: fullName, email: newEmail }, false);
+  function register({ fullName, email: newEmail, profilePicture }) {
+    login({ name: fullName, email: newEmail, profilePicture }, false);
   }
 
   function logout() {
