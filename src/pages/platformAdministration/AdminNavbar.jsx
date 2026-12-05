@@ -46,33 +46,6 @@ const AdminNavbar = () => {
         </div>
 
         <div className="hidden lg:flex items-center gap-2.5 shrink-0">
-          <button
-            type="button"
-            className="flex items-center gap-1.5 px-3.5 py-2 text-[13px] font-medium text-slate-100 border border-white/25 rounded-full hover:bg-white/5 transition"
-            aria-label="اللغة"
-          >
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-            >
-              <circle cx="12" cy="12" r="9" />
-              <path d="M3 12h18M12 3a15 15 0 0 1 0 18a15 15 0 0 1 0-18" />
-            </svg>
-            العربية
-          </button>
-
-          <button
-            type="button"
-            className="px-4 py-2 text-[13px] font-medium text-slate-100 border border-white/25 rounded-full hover:bg-white/5 transition"
-            aria-label="Light Mode"
-          >
-            Light Mode
-          </button>
-
           <Link
             to="/Owner"
             className="px-5 py-2 text-[13px] font-semibold text-white bg-blue-600 rounded-full hover:bg-blue-500 transition"
@@ -116,18 +89,6 @@ const AdminNavbar = () => {
           ))}
 
           <div className="flex flex-wrap gap-2.5 pt-3">
-            <button
-              type="button"
-              className="px-4 py-2 text-[13px] font-medium text-slate-100 border border-white/25 rounded-full"
-            >
-              العربية
-            </button>
-            <button
-              type="button"
-              className="px-4 py-2 text-[13px] font-medium text-slate-100 border border-white/25 rounded-full"
-            >
-              Light Mode
-            </button>
             <Link
               to="/Owner"
               onClick={() => setMenuOpen(false)}
@@ -150,3 +111,4 @@ const AdminNavbar = () => {
 };
 
 export default AdminNavbar;
+  
