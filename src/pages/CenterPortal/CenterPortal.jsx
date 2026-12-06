@@ -7,17 +7,9 @@ import ServicesPage from "./ServicesPage";
 import SettingsPage from "./SettingsPage";
 import ProfilePage from "./ProfilePage";
 import useCenterData from "./useCenterData";
+import TempCenterAuthProvider from "../../context/TempCenterAuth/TempCenterAuthProvider";
 
-const PAGE_TITLES = {
-  "/center-portal": "Center Dashboard",
-  "/center-portal/bookings": "Bookings",
-  "/center-portal/services": "Services",
-
-  "/center-portal/profile": "My Profile",
-  "/center-portal/settings": "Settings",
-};
-
-const CenterPortal = () => {
+const CenterPortalContent = () => {
   const {
     centerInfo,
     bookings,
@@ -103,5 +95,11 @@ const CenterPortal = () => {
     </CenterLayout>
   );
 };
+
+const CenterPortal = () => (
+  <TempCenterAuthProvider>
+    <CenterPortalContent />
+  </TempCenterAuthProvider>
+);
 
 export default CenterPortal;
