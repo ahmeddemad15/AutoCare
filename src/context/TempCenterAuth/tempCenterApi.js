@@ -1,7 +1,16 @@
 // TODO: Temporary auth for local testing - remove before merging with Ahmed's auth
-const API_BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:3000/api";
+const API_BASE_URL = (
+  import.meta.env.VITE_API_URL ||
+  (import.meta.env.DEV ? "http://localhost:3000/api" : "")
+).replace(/\/+$/, "");
 
 async function request(path, { method = "GET", token, body } = {}) {
+  if (!API_BASE_URL) {
+    throw new Error(
+      "Backend URL is not configured. Set VITE_API_URL in the Vercel project settings and redeploy.",
+    );
+  }
+
   const headers = {};
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (token) headers.Authorization = `Bearer ${token}`;
