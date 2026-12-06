@@ -1,7 +1,21 @@
-import { useState } from "react";
+// TODO: Temporary auth for local testing - remove before merging with Ahmed's auth
+import { useEffect, useState } from "react";
+import { useTempCenterAuth } from "../../context/TempCenterAuth/useTempCenterAuth";
+import {
+  getCenterProfile,
+  getCenterSettings,
+  updateCenterProfile,
+  updateCenterSettings,
+} from "../../context/TempCenterAuth/tempCenterApi";
+import TempCenterLogin from "./components/TempCenterLogin";
 import SettingsSection from "./components/center/settings/SettingsSection";
 import SettingsToggle from "./components/center/settings/SettingsToggle";
-import { SETTINGS_STORAGE_KEY, readSettings } from "./settingsData";
+import {
+  INITIAL_SETTINGS,
+  mapCenterSettings,
+  toCenterProfilePayload,
+  toCenterSettingsPayload,
+} from "./settingsData";
 
 const sections = [
   ["general", "General Information"],
@@ -24,32 +38,92 @@ const Field = ({ label, value, onChange, type = "text", ...props }) => (
 );
 
 const SettingsPage = () => {
-  const [initial] = useState(readSettings);
-  const [settings, setSettings] = useState(initial.settings);
-  const [savedSettings, setSavedSettings] = useState(initial.settings);
+  const { session, logout } = useTempCenterAuth();
+  const [settings, setSettings] = useState({ ...INITIAL_SETTINGS });
+  const [savedSettings, setSavedSettings] = useState({ ...INITIAL_SETTINGS });
+  const [reloadKey, setReloadKey] = useState(0);
+  const [loadedFor, setLoadedFor] = useState(null);
+  const isLoading = Boolean(
+    session &&
+      (loadedFor?.session !== session || loadedFor?.reloadKey !== reloadKey),
+  );
+  const [isSaving, setIsSaving] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [error, setError] = useState(initial.error);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!session) return undefined;
+
+    let ignore = false;
+
+    Promise.all([getCenterProfile(session), getCenterSettings(session)])
+      .then(([profileResult, settingsResult]) => {
+        if (ignore) return;
+        setError("");
+        const next = mapCenterSettings(
+          profileResult.center,
+          settingsResult.settings,
+        );
+        setSettings(next);
+        setSavedSettings(next);
+        setLoadedFor({ session, reloadKey });
+      })
+      .catch((requestError) => {
+        if (ignore) return;
+        if (requestError.status === 401) logout();
+        setError(requestError.message);
+        setLoadedFor({ session, reloadKey });
+      });
+
+    return () => {
+      ignore = true;
+    };
+  }, [session, logout, reloadKey]);
+
   const update = (key, value) => {
     setSettings((current) => ({ ...current, [key]: value }));
     setSaved(false);
   };
-  const save = () => {
+
+  const save = async () => {
+    setIsSaving(true);
+    setError("");
+    let profileSaved = false;
     try {
-      localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
-      setSavedSettings({ ...settings });
-      setError("");
+      const profileResult = await updateCenterProfile(
+        session,
+        toCenterProfilePayload(settings),
+      );
+      profileSaved = true;
+      const settingsResult = await updateCenterSettings(
+        session,
+        toCenterSettingsPayload(settings),
+      );
+      const next = mapCenterSettings(
+        profileResult.center,
+        settingsResult.settings,
+      );
+      setSettings(next);
+      setSavedSettings(next);
       setSaved(true);
-    } catch {
+    } catch (saveError) {
+      if (saveError.status === 401) logout();
       setError(
-        "Could not save settings in this browser. Check storage availability and try again.",
+        profileSaved
+          ? `Profile saved, but settings could not be saved: ${saveError.message}`
+          : `Could not save settings: ${saveError.message}`,
       );
       setSaved(false);
+    } finally {
+      setIsSaving(false);
     }
   };
+
   const reset = () => {
     setSettings({ ...savedSettings });
     setSaved(false);
   };
+
   const toggle = (key, label) => (
     <SettingsToggle
       label={label}
@@ -57,6 +131,32 @@ const SettingsPage = () => {
       onChange={(value) => update(key, value)}
     />
   );
+
+  if (!session) return <TempCenterLogin />;
+  if (isLoading) {
+    return (
+      <p className="animate-pulse py-20 text-center font-bold text-(--cp-muted)">
+        Loading settings...
+      </p>
+    );
+  }
+  if (error && !settings.centerName && !settings.email) {
+    return (
+      <div className="rounded-2xl border border-red-500/30 bg-(--cp-surface) p-10 text-center">
+        <p role="alert" className="font-bold text-red-400">{error}</p>
+        <button
+          type="button"
+          onClick={() => {
+            setError("");
+            setReloadKey((key) => key + 1);
+          }}
+          className="mt-4 cursor-pointer rounded-lg bg-linear-to-br from-(--cp-accent) to-(--cp-blue) px-4 py-2 text-sm font-extrabold text-white"
+        >
+          Try again
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-6">
@@ -101,24 +201,24 @@ const SettingsPage = () => {
           <Field
             label="Service Center Name"
             value={settings.centerName}
-            onChange={(v) => update("centerName", v)}
+            onChange={(value) => update("centerName", value)}
           />
           <Field
             label="Email Address"
             type="email"
             value={settings.email}
-            onChange={(v) => update("email", v)}
+            onChange={(value) => update("email", value)}
           />
           <Field
             label="Phone Number"
             type="tel"
             value={settings.phone}
-            onChange={(v) => update("phone", v)}
+            onChange={(value) => update("phone", value)}
           />
           <Field
             label="Center Address"
             value={settings.address}
-            onChange={(v) => update("address", v)}
+            onChange={(value) => update("address", value)}
           />
         </div>
       </SettingsSection>
@@ -135,14 +235,16 @@ const SettingsPage = () => {
             type="number"
             min="0"
             value={settings.advanceBookingHours}
-            onChange={(v) => update("advanceBookingHours", Number(v))}
+            onChange={(value) => update("advanceBookingHours", Number(value))}
           />
           <Field
             label="Cancellation Deadline (hours)"
             type="number"
             min="0"
             value={settings.cancellationDeadlineHours}
-            onChange={(v) => update("cancellationDeadlineHours", Number(v))}
+            onChange={(value) =>
+              update("cancellationDeadlineHours", Number(value))
+            }
           />
         </div>
       </SettingsSection>
@@ -166,12 +268,13 @@ const SettingsPage = () => {
       </SettingsSection>
       <footer className="flex flex-col-reverse justify-between gap-3 pb-8 sm:flex-row sm:items-center">
         <p className="text-xs text-(--cp-muted)">
-          Changes are stored in this browser.
+          Changes are saved to the service center database.
         </p>
         <div className="grid grid-cols-2 gap-2 sm:flex sm:justify-end sm:gap-3">
           <button
             type="button"
             onClick={reset}
+            disabled={isSaving}
             className="cursor-pointer rounded-xl px-3 py-3 text-xs font-bold text-(--cp-muted) hover:bg-(--cp-surface-2) sm:px-4 sm:text-sm"
           >
             Reset Changes
@@ -179,9 +282,10 @@ const SettingsPage = () => {
           <button
             type="button"
             onClick={save}
-            className="cursor-pointer rounded-xl bg-linear-to-br from-(--cp-accent) to-(--cp-blue) px-3 py-3 text-xs font-bold text-white transition hover:brightness-110 sm:px-5 sm:text-sm"
+            disabled={isSaving}
+            className="cursor-pointer rounded-xl bg-linear-to-br from-(--cp-accent) to-(--cp-blue) px-3 py-3 text-xs font-bold text-white transition hover:brightness-110 disabled:opacity-60 sm:px-5 sm:text-sm"
           >
-            {saved ? "Changes Saved" : "Save Changes"}
+            {isSaving ? "Saving..." : saved ? "Changes Saved" : "Save Changes"}
           </button>
         </div>
       </footer>

@@ -1,5 +1,3 @@
-﻿export const SETTINGS_STORAGE_KEY = "autocare_center_settings";
-
 export const INITIAL_SETTINGS = {
   centerName: "",
   email: "",
@@ -17,19 +15,29 @@ export const INITIAL_SETTINGS = {
   showAddress: true,
 };
 
-export function readSettings() {
-  try {
-    const stored = localStorage.getItem(SETTINGS_STORAGE_KEY);
-    return {
-      settings: stored
-        ? { ...INITIAL_SETTINGS, ...JSON.parse(stored) }
-        : { ...INITIAL_SETTINGS },
-      error: "",
-    };
-  } catch {
-    return {
-      settings: { ...INITIAL_SETTINGS },
-      error: "Could not read saved settings from this browser.",
-    };
-  }
+export function mapCenterSettings(center, settings) {
+  return {
+    ...INITIAL_SETTINGS,
+    centerName: center.name || "",
+    email: center.email || "",
+    phone: center.phone || "",
+    address: center.address || "",
+    ...settings,
+  };
+}
+
+export function toCenterProfilePayload(settings) {
+  return {
+    name: settings.centerName,
+    email: settings.email,
+    phone: settings.phone,
+    address: settings.address,
+  };
+}
+
+export function toCenterSettingsPayload(settings) {
+  const profileFields = new Set(["centerName", "email", "phone", "address"]);
+  return Object.fromEntries(
+    Object.entries(settings).filter(([field]) => !profileFields.has(field)),
+  );
 }
