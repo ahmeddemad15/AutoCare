@@ -4,6 +4,13 @@ import { AuthContext } from "./AuthContext";
 import { getCurrentUser, loginRequest, registerRequest } from "./authApi";
 
 const TOKEN_KEY = "autocare_token";
+const JWT_PATTERN = /^[\w-]{1,2048}\.[\w-]{1,4096}\.[\w-]{1,2048}$/;
+
+// Only a well-formed JWT from the backend is ever written to browser storage.
+function sanitizeToken(value) {
+  if (typeof value !== "string" || !JWT_PATTERN.test(value)) return null;
+  return value.split(".").map((part) => part.replace(/[^\w-]/g, "")).join(".");
+}
 
 const HOME_BY_ROLE = {
   owner: "/Owner",
@@ -18,7 +25,9 @@ function readToken() {
 function saveToken(token, remember) {
   localStorage.removeItem(TOKEN_KEY);
   sessionStorage.removeItem(TOKEN_KEY);
-  (remember ? localStorage : sessionStorage).setItem(TOKEN_KEY, token);
+  const safeToken = sanitizeToken(token);
+  if (!safeToken) return;
+  (remember ? localStorage : sessionStorage).setItem(TOKEN_KEY, safeToken);
 }
 
 function clearToken() {
