@@ -52,6 +52,8 @@ export default function Register() {
   const [profilePicture, setProfilePicture] = useState(null);
   const [profilePreview, setProfilePreview] = useState("");
   const [pictureError, setPictureError] = useState("");
+  const [serverError, setServerError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     return () => {
@@ -87,7 +89,7 @@ export default function Register() {
     setPictureError("");
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
 
     const newErrors = {};
@@ -97,7 +99,17 @@ export default function Register() {
     setErrors(newErrors);
     if (pictureError || Object.values(newErrors).some(Boolean)) return;
 
-    register({ ...formData, profilePicture });
+    setServerError("");
+    setSubmitting(true);
+    try {
+      // The picture stays local until the team adds file storage to the backend.
+      await register({ ...formData, profilePicture });
+    } catch (error) {
+      setServerError(
+        error.status === 409 ? "يوجد حساب مسجل بهذا البريد الإلكتروني بالفعل" : error.message,
+      );
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -232,11 +244,18 @@ export default function Register() {
               <FieldError message={errors.acceptedTerms} />
             </div>
 
+            {serverError && (
+              <p role="alert" className="text-red-400 text-sm bg-red-400/10 p-3 rounded-lg">
+                {serverError}
+              </p>
+            )}
+
             <button
               type="submit"
-              className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-xl transition duration-300 shadow-lg shadow-blue-600/20"
+              disabled={submitting}
+              className="w-full bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-bold py-3 rounded-xl transition duration-300 shadow-lg shadow-blue-600/20"
             >
-              إنشاء الحساب
+              {submitting ? "جاري إنشاء الحساب..." : "إنشاء الحساب"}
             </button>
           </form>
 

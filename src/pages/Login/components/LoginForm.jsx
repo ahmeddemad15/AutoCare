@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useAuth } from "../../../context/Authentication/useAuth";
 import { validateEmail, validatePassword } from "../../../context/Authentication/authValidation";
 import InputEmail from "./InputEmail";
@@ -6,8 +7,10 @@ import InputPassword from "./InputPassword";
 export default function LoginForm() {
   const { email, password, setEmailError, setPasswordError, rememberMe, setRememberMe, login } =
     useAuth();
+  const [serverError, setServerError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
 
     const emailMessage = validateEmail(email);
@@ -16,7 +19,16 @@ export default function LoginForm() {
     setPasswordError(passwordMessage);
     if (emailMessage || passwordMessage) return;
 
-    login({ email }, rememberMe);
+    setServerError("");
+    setSubmitting(true);
+    try {
+      await login(email, password, rememberMe);
+    } catch (error) {
+      setServerError(
+        error.status === 401 ? "البريد الإلكتروني أو كلمة المرور غير صحيحة" : error.message,
+      );
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -34,11 +46,18 @@ export default function LoginForm() {
         تذكرني
       </label>
 
+      {serverError && (
+        <p role="alert" className="text-red-400 text-sm bg-red-400/10 p-3 rounded-lg">
+          {serverError}
+        </p>
+      )}
+
       <button
         type="submit"
-        className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-xl transition duration-300 shadow-lg shadow-blue-600/20"
+        disabled={submitting}
+        className="w-full bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-bold py-3 rounded-xl transition duration-300 shadow-lg shadow-blue-600/20"
       >
-        تسجيل الدخول
+        {submitting ? "جاري تسجيل الدخول..." : "تسجيل الدخول"}
       </button>
     </form>
   );
