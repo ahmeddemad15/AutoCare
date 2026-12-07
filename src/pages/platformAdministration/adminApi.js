@@ -5,14 +5,68 @@
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:3000/api";
 
-async function request(path, { method = "GET", token, body, formData } = {}) {
+// A request URL is only ever built from the fixed base above plus the allowlisted
+// values below, so a value coming from the page can never change the host or reach
+// a path this module does not own.
+const ALLOWED_RESOURCES = new Set(["services", "reports"]);
+const ALLOWED_ACTIONS = new Set(["status", "resolve"]);
+const ALLOWED_REPORT_STATUS = new Set(["", "open", "resolved"]);
+const OBJECT_ID_PATTERN = /^[a-f0-9]{24}$/i;
+
+// Free text is stripped to letters, numbers, spaces and punctuation and capped, so it
+// cannot smuggle a scheme, a host, a query separator or a path traversal into the URL.
+function sanitizeText(value, maxLength = 120) {
+  return String(value ?? "")
+    .replace(/[^\p{L}\p{N}\s\p{P}]/gu, "")
+    .slice(0, maxLength);
+}
+
+// Query pairs are encoded one by one, so free text can only ever land inside a single
+// parameter value and never become part of the host, the path or another parameter.
+function buildQuery(pairs) {
+  const parts = [];
+  for (const [key, value] of pairs) {
+    if (value === "" || value === undefined || value === null) continue;
+    parts.push(`${key}=${encodeURIComponent(String(value))}`);
+  }
+  return parts.join("&");
+}
+
+function buildRequestUrl({ resource, id, action, query }) {
+  if (!ALLOWED_RESOURCES.has(resource)) {
+    throw new Error("Unknown API resource.");
+  }
+
+  let url = `${API_BASE_URL}/${resource}`;
+
+  if (id !== undefined && id !== null) {
+    const value = String(id);
+    if (!OBJECT_ID_PATTERN.test(value)) {
+      throw new Error("Invalid id.");
+    }
+    url += `/${encodeURIComponent(value)}`;
+  }
+
+  if (action !== undefined) {
+    if (!ALLOWED_ACTIONS.has(action)) {
+      throw new Error("Unknown API action.");
+    }
+    url += `/${encodeURIComponent(action)}`;
+  }
+
+  return query ? `${url}?${query}` : url;
+}
+
+async function request({ resource, id, action, query, method = "GET", token, body, formData } = {}) {
   const headers = {};
   if (token) headers.Authorization = `Bearer ${token}`;
   if (body !== undefined && !formData) headers["Content-Type"] = "application/json";
 
+  const url = buildRequestUrl({ resource, id, action, query });
+
   let response;
   try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
+    response = await fetch(url, {
       method,
       headers,
       body: formData ?? (body === undefined ? undefined : JSON.stringify(body)),
@@ -101,11 +155,14 @@ function buildServicePayload(values) {
 }
 
 export async function fetchServices(token, { search = "", isActive = "" } = {}) {
-  const params = new URLSearchParams({ limit: "100", sort: "latest" });
-  if (search) params.set("search", search);
-  if (isActive !== "") params.set("isActive", String(isActive));
+  const query = buildQuery([
+    ["limit", "100"],
+    ["sort", "latest"],
+    ["search", sanitizeText(search)],
+    ["isActive", isActive === "" ? "" : String(isActive)],
+  ]);
 
-  const data = await request(`/services?${params.toString()}`, { token });
+  const data = await request({ resource: "services", query, token });
   return {
     services: (data.services || []).map(toServiceView),
     total: data.total ?? 0,
@@ -113,12 +170,19 @@ export async function fetchServices(token, { search = "", isActive = "" } = {}) 
 }
 
 export async function createService(token, values) {
-  const data = await request("/services", { method: "POST", token, ...buildServicePayload(values) });
+  const data = await request({
+    resource: "services",
+    method: "POST",
+    token,
+    ...buildServicePayload(values),
+  });
   return toServiceView(data.service);
 }
 
 export async function updateService(token, serviceId, values) {
-  const data = await request(`/services/${serviceId}`, {
+  const data = await request({
+    resource: "services",
+    id: serviceId,
     method: "PUT",
     token,
     ...buildServicePayload(values),
@@ -127,7 +191,10 @@ export async function updateService(token, serviceId, values) {
 }
 
 export async function setServiceStatus(token, serviceId, isActive) {
-  const data = await request(`/services/${serviceId}/status`, {
+  const data = await request({
+    resource: "services",
+    id: serviceId,
+    action: "status",
     method: "PATCH",
     token,
     body: { isActive },
@@ -136,16 +203,22 @@ export async function setServiceStatus(token, serviceId, isActive) {
 }
 
 export async function deleteService(token, serviceId) {
-  return request(`/services/${serviceId}`, { method: "DELETE", token });
+  return request({ resource: "services", id: serviceId, method: "DELETE", token });
 }
 
 // --- incident reports ---
 
 export async function fetchReports(token, status = "") {
-  const params = new URLSearchParams({ limit: "100" });
-  if (status) params.set("status", status);
+  if (!ALLOWED_REPORT_STATUS.has(status)) {
+    throw new Error("Invalid report status.");
+  }
 
-  const data = await request(`/reports?${params.toString()}`, { token });
+  const query = buildQuery([
+    ["limit", "100"],
+    ["status", status],
+  ]);
+
+  const data = await request({ resource: "reports", query, token });
   return {
     reports: (data.reports || []).map(toReportView),
     total: data.total ?? 0,
@@ -154,7 +227,10 @@ export async function fetchReports(token, status = "") {
 
 export async function resolveReport(token, reportId, resolutionNote) {
   const body = resolutionNote ? { resolutionNote } : {};
-  const data = await request(`/reports/${reportId}/resolve`, {
+  const data = await request({
+    resource: "reports",
+    id: reportId,
+    action: "resolve",
     method: "PATCH",
     token,
     body,

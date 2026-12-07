@@ -56,17 +56,30 @@ function ServiceFormModal({ initial, saving, error, onClose, onSubmit }) {
     onSubmit({ ...values, price, imageFile, removeImage, image: preview });
   };
 
+  let fileLabel = "No file chosen";
+  if (imageFile) {
+    fileLabel = imageFile.name;
+  } else if (preview) {
+    fileLabel = "Current image";
+  }
+
+  let submitLabel = "Add service";
+  if (initial) submitLabel = "Save changes";
+  if (saving) submitLabel = "Saving…";
+
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <button
+        type="button"
+        aria-label="Close dialog"
+        tabIndex={-1}
+        onClick={onClose}
+        className="absolute inset-0 h-full w-full cursor-default bg-black/70"
+      />
       <form
         onSubmit={handleSubmit}
         aria-labelledby="service-form-title"
-        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#223457] bg-[#10203d] p-5 text-slate-100 shadow-2xl sm:p-6"
+        className="relative max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#223457] bg-[#10203d] p-5 text-slate-100 shadow-2xl sm:p-6"
       >
         <div className="mb-5 flex items-start justify-between gap-3">
           <div>
@@ -196,7 +209,7 @@ function ServiceFormModal({ initial, saving, error, onClose, onSubmit }) {
                     />
                   </label>
                   <span className="min-w-0 truncate text-xs text-slate-500" dir="ltr">
-                    {imageFile ? imageFile.name : preview ? "Current image" : "No file chosen"}
+                    {fileLabel}
                   </span>
                 </div>
                 <p className="mt-1 text-xs text-slate-500">JPG, PNG or WebP, up to 5MB.</p>
@@ -220,7 +233,7 @@ function ServiceFormModal({ initial, saving, error, onClose, onSubmit }) {
               onChange={(event) => setField("isActive", event.target.checked)}
               className="size-4 cursor-pointer accent-sky-500"
             />
-            Active (visible to customers)
+            <span>Active (visible to customers)</span>
           </label>
         </div>
 
@@ -229,7 +242,7 @@ function ServiceFormModal({ initial, saving, error, onClose, onSubmit }) {
             Cancel
           </Button>
           <Button size="sm" variant="primary" type="submit" isDisabled={saving}>
-            {saving ? "Saving…" : initial ? "Save changes" : "Add service"}
+            {submitLabel}
           </Button>
         </div>
       </form>

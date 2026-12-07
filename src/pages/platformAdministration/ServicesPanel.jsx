@@ -171,15 +171,15 @@ function ServicesPanel() {
       </div>
 
       {notice && (
-        <p className="mb-3 text-sm text-slate-400" role="status">
+        <output className="mb-3 block text-sm text-slate-400">
           {notice}
-        </p>
+        </output>
       )}
 
       {loading && (
-        <p className="flex items-center gap-2 text-sm text-slate-400" role="status">
+        <output className="flex items-center gap-2 text-sm text-slate-400">
           <Spinner size="sm" /> Loading services…
-        </p>
+        </output>
       )}
 
       {!loading && error && (
