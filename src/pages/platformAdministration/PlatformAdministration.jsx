@@ -4,6 +4,7 @@ import AdminStatsGrid from "./AdminStatsGrid";
 import MaintenanceVolumeChart from "./MaintenanceVolumeChart";
 import IncidentReportsPanel from "./IncidentReportsPanel";
 import CenterAffiliationRequests from "./CenterAffiliationRequests";
+import ServicesPanel from "./ServicesPanel";
 import {
   IS_MOCK_DATA,
   approveCenterRequest,
@@ -111,7 +112,8 @@ function PlatformAdministration() {
           <>
             {IS_MOCK_DATA && (
               <p className="rounded-lg border border-dashed border-[#223457] px-3 py-2 text-xs text-slate-400">
-                Demo data: not connected to the backend yet.
+                KPI cards, the volume chart and affiliation requests are still demo data.
+                Service catalog and incident reports are live from the API.
               </p>
             )}
             {notice && (
@@ -122,7 +124,7 @@ function PlatformAdministration() {
             <AdminStatsGrid stats={dashboard.stats} />
             <MaintenanceVolumeChart data={dashboard.monthlyVolume} />
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-              <IncidentReportsPanel reports={dashboard.incidentReports} />
+              <IncidentReportsPanel />
               <CenterAffiliationRequests
                 requests={dashboard.affiliationRequests}
                 busyId={busyId}
@@ -130,6 +132,7 @@ function PlatformAdministration() {
                 onDecline={handleDecline}
               />
             </div>
+            <ServicesPanel />
           </>
         )}
       </div>
