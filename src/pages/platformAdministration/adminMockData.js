@@ -15,9 +15,6 @@ export const mockMonthlyVolume = [
   { month: "Oct", volume: 1890 },
 ];
 
-// Future shape: { id, title, reportedBy, targetName, status, createdAt }
-export const mockIncidentReports = [];
-
 export const mockAffiliationRequests = [
   {
     id: "req-1",

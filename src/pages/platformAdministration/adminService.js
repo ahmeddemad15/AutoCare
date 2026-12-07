@@ -4,7 +4,6 @@
 import {
   mockStats,
   mockMonthlyVolume,
-  mockIncidentReports,
   mockAffiliationRequests,
 } from "./adminMockData";
 
@@ -18,7 +17,6 @@ export async function fetchAdminDashboard() {
   return {
     stats: mockStats,
     monthlyVolume: mockMonthlyVolume,
-    incidentReports: mockIncidentReports,
     affiliationRequests: mockAffiliationRequests,
   };
 }
