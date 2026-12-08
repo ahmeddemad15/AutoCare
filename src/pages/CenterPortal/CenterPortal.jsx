@@ -7,7 +7,6 @@ import ServicesPage from "./ServicesPage";
 import SettingsPage from "./SettingsPage";
 import ProfilePage from "./ProfilePage";
 import useCenterData from "./useCenterData";
-import TempCenterAuthProvider from "../../context/TempCenterAuth/TempCenterAuthProvider";
 
 const CenterPortalContent = () => {
   const {
@@ -96,10 +95,6 @@ const CenterPortalContent = () => {
   );
 };
 
-const CenterPortal = () => (
-  <TempCenterAuthProvider>
-    <CenterPortalContent />
-  </TempCenterAuthProvider>
-);
+const CenterPortal = () => <CenterPortalContent />;
 
 export default CenterPortal;

@@ -1,15 +1,14 @@
-// TODO: Temporary auth for local testing - remove before merging with Ahmed's auth
-import { useEffect, useState } from "react";
-import { useTempCenterAuth } from "../../context/TempCenterAuth/useTempCenterAuth";
+import { useEffect, useRef, useState } from "react";
 import {
   getCenterProfile,
   getCenterSettings,
   updateCenterProfile,
   updateCenterSettings,
-} from "../../context/TempCenterAuth/tempCenterApi";
-import TempCenterLogin from "./components/TempCenterLogin";
+} from "./serviceCenterApi";
+import CenterAuthState from "./components/CenterAuthState";
 import SettingsSection from "./components/center/settings/SettingsSection";
 import SettingsToggle from "./components/center/settings/SettingsToggle";
+import useServiceCenterSession from "./useServiceCenterSession";
 import {
   INITIAL_SETTINGS,
   mapCenterSettings,
@@ -38,7 +37,17 @@ const Field = ({ label, value, onChange, type = "text", ...props }) => (
 );
 
 const SettingsPage = () => {
-  const { session, logout } = useTempCenterAuth();
+  const {
+    token,
+    user,
+    authLoading,
+    session,
+    centerLoading,
+    centerError,
+    retryCenter,
+    logout,
+  } = useServiceCenterSession();
+  const logoutRef = useRef(logout);
   const [settings, setSettings] = useState({ ...INITIAL_SETTINGS });
   const [savedSettings, setSavedSettings] = useState({ ...INITIAL_SETTINGS });
   const [reloadKey, setReloadKey] = useState(0);
@@ -52,11 +61,18 @@ const SettingsPage = () => {
   const [error, setError] = useState("");
 
   useEffect(() => {
+    logoutRef.current = logout;
+  }, [logout]);
+
+  useEffect(() => {
     if (!session) return undefined;
 
     let ignore = false;
 
-    Promise.all([getCenterProfile(session), getCenterSettings(session)])
+    Promise.all([
+      getCenterProfile(session.token, session.centerId),
+      getCenterSettings(session.token, session.centerId),
+    ])
       .then(([profileResult, settingsResult]) => {
         if (ignore) return;
         setError("");
@@ -70,7 +86,7 @@ const SettingsPage = () => {
       })
       .catch((requestError) => {
         if (ignore) return;
-        if (requestError.status === 401) logout();
+        if (requestError.status === 401) logoutRef.current();
         setError(requestError.message);
         setLoadedFor({ session, reloadKey });
       });
@@ -78,7 +94,7 @@ const SettingsPage = () => {
     return () => {
       ignore = true;
     };
-  }, [session, logout, reloadKey]);
+  }, [session, reloadKey]);
 
   const update = (key, value) => {
     setSettings((current) => ({ ...current, [key]: value }));
@@ -91,12 +107,14 @@ const SettingsPage = () => {
     let profileSaved = false;
     try {
       const profileResult = await updateCenterProfile(
-        session,
+        session.token,
+        session.centerId,
         toCenterProfilePayload(settings),
       );
       profileSaved = true;
       const settingsResult = await updateCenterSettings(
-        session,
+        session.token,
+        session.centerId,
         toCenterSettingsPayload(settings),
       );
       const next = mapCenterSettings(
@@ -107,7 +125,7 @@ const SettingsPage = () => {
       setSavedSettings(next);
       setSaved(true);
     } catch (saveError) {
-      if (saveError.status === 401) logout();
+      if (saveError.status === 401) logoutRef.current();
       setError(
         profileSaved
           ? `Profile saved, but settings could not be saved: ${saveError.message}`
@@ -132,7 +150,17 @@ const SettingsPage = () => {
     />
   );
 
-  if (!session) return <TempCenterLogin />;
+  if (!session) {
+    return (
+      <CenterAuthState
+        loading={authLoading || centerLoading}
+        token={token}
+        user={user}
+        error={centerError}
+        onRetry={retryCenter}
+      />
+    );
+  }
   if (isLoading) {
     return (
       <p className="animate-pulse py-20 text-center font-bold text-(--cp-muted)">

@@ -1,16 +1,15 @@
-// TODO: Temporary auth for local testing - remove before merging with Ahmed's auth
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   createBranch as createBranchRequest,
   getBranches,
   updateBranch as updateBranchRequest,
-} from "../../context/TempCenterAuth/tempCenterApi";
-import { useTempCenterAuth } from "../../context/TempCenterAuth/useTempCenterAuth";
+} from "./serviceCenterApi";
 import AddBranchModal from "./components/center/services/AddBranchModal";
 import BranchEditor from "./components/center/services/BranchEditor";
 import BranchList from "./components/center/services/BranchList";
+import CenterAuthState from "./components/CenterAuthState";
 import OperationsSummary from "./components/center/services/OperationsSummary";
-import TempCenterLogin from "./components/TempCenterLogin";
+import useServiceCenterSession from "./useServiceCenterSession";
 
 const branchFields = [
   "name",
@@ -36,7 +35,17 @@ function toBranchPayload(branch) {
 }
 
 const ServicesPage = () => {
-  const { session, logout } = useTempCenterAuth();
+  const {
+    token,
+    user,
+    authLoading,
+    session,
+    centerLoading,
+    centerError,
+    retryCenter,
+    logout,
+  } = useServiceCenterSession();
+  const logoutRef = useRef(logout);
   const [branches, setBranches] = useState([]);
   const [selectedId, setSelectedId] = useState(null);
   const [search, setSearch] = useState("");
@@ -53,11 +62,15 @@ const ServicesPage = () => {
   const [error, setError] = useState("");
 
   useEffect(() => {
+    logoutRef.current = logout;
+  }, [logout]);
+
+  useEffect(() => {
     if (!session) return undefined;
 
     let ignore = false;
 
-    getBranches(session)
+    getBranches(session.token, session.centerId)
       .then((result) => {
         if (ignore) return;
         setError("");
@@ -72,7 +85,7 @@ const ServicesPage = () => {
       })
       .catch((requestError) => {
         if (ignore) return;
-        if (requestError.status === 401) logout();
+        if (requestError.status === 401) logoutRef.current();
         setError(requestError.message);
         setLoadedFor({ session, reloadKey });
       });
@@ -80,7 +93,7 @@ const ServicesPage = () => {
     return () => {
       ignore = true;
     };
-  }, [session, logout, reloadKey]);
+  }, [session, reloadKey]);
 
   const selected =
     branches.find((branch) => branch.id === selectedId) ?? branches[0] ?? null;
@@ -103,7 +116,7 @@ const ServicesPage = () => {
     setIsSaving(true);
     setError("");
     try {
-      const result = await createBranchRequest(session, {
+      const result = await createBranchRequest(session.token, session.centerId, {
         name,
         address: "Add branch address",
         manager: "Branch manager",
@@ -122,7 +135,7 @@ const ServicesPage = () => {
       setShowAdd(false);
       setSaved(true);
     } catch (requestError) {
-      if (requestError.status === 401) logout();
+      if (requestError.status === 401) logoutRef.current();
       setError(requestError.message);
     } finally {
       setIsSaving(false);
@@ -143,7 +156,8 @@ const ServicesPage = () => {
       const updatedBranches = [];
       for (const branch of branches) {
         const result = await updateBranchRequest(
-          session,
+          session.token,
+          session.centerId,
           branch.id,
           toBranchPayload(branch),
         );
@@ -152,7 +166,7 @@ const ServicesPage = () => {
       setBranches(updatedBranches);
       setSaved(true);
     } catch (requestError) {
-      if (requestError.status === 401) logout();
+      if (requestError.status === 401) logoutRef.current();
       setError(`Could not save all branch changes: ${requestError.message}`);
       setSaved(false);
     } finally {
@@ -160,7 +174,17 @@ const ServicesPage = () => {
     }
   };
 
-  if (!session) return <TempCenterLogin />;
+  if (!session) {
+    return (
+      <CenterAuthState
+        loading={authLoading || centerLoading}
+        token={token}
+        user={user}
+        error={centerError}
+        onRetry={retryCenter}
+      />
+    );
+  }
   if (isLoading) {
     return (
       <p className="animate-pulse py-20 text-center font-bold text-(--cp-muted)">
