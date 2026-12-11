@@ -6,11 +6,11 @@ import IncidentReportsPanel from "./IncidentReportsPanel";
 import CenterAffiliationRequests from "./CenterAffiliationRequests";
 import ServicesPanel from "./ServicesPanel";
 import {
-  IS_MOCK_DATA,
   approveCenterRequest,
   declineCenterRequest,
   fetchAdminDashboard,
 } from "./adminService";
+import { useAuth } from "../../context/Authentication/useAuth";
 import { Button, Spinner } from "@heroui/react";
 import "../../index.css"; // Tailwind + HeroUI styles (main.jsx does not import them yet)
 
@@ -18,6 +18,7 @@ import "../../index.css"; // Tailwind + HeroUI styles (main.jsx does not import 
 // Children only receive props. Route protection (BR-01 / BR-09) belongs to the
 // router and the backend, not to this page.
 function PlatformAdministration() {
+  const { token } = useAuth();
   const [dashboard, setDashboard] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -26,11 +27,13 @@ function PlatformAdministration() {
   const [reloadKey, setReloadKey] = useState(0); // changing it re-runs the load effect
 
   useEffect(() => {
+    if (!token) return;
     let ignore = false; // avoids setting state after unmount
-    fetchAdminDashboard()
+    fetchAdminDashboard(token)
       .then((data) => {
         if (ignore) return;
         setDashboard(data);
+        setError("");
         setLoading(false);
       })
       .catch(() => {
@@ -41,7 +44,7 @@ function PlatformAdministration() {
     return () => {
       ignore = true;
     };
-  }, [reloadKey]);
+  }, [token, reloadKey]);
 
   const handleRetry = () => {
     setLoading(true);
@@ -53,20 +56,15 @@ function PlatformAdministration() {
     setBusyId(requestId);
     setNotice("");
     try {
-      await decide(requestId);
-      setDashboard((current) => ({
-        ...current,
-        affiliationRequests: current.affiliationRequests.filter(
-          (r) => r.id !== requestId,
-        ),
-      }));
+      await decide(token, requestId);
+      // Reload after the change so the cards and the list show the new state
+      // instead of a locally guessed one.
+      setDashboard(await fetchAdminDashboard(token));
+      setNotice(`Request ${verb}.`);
+    } catch (requestError) {
       setNotice(
-        IS_MOCK_DATA
-          ? `Request ${verb} (demo only - nothing was saved).`
-          : `Request ${verb}.`,
+        requestError?.message || "Could not update the request. Please try again.",
       );
-    } catch {
-      setNotice("Could not update the request. Please try again.");
     } finally {
       setBusyId(null);
     }
@@ -110,12 +108,6 @@ function PlatformAdministration() {
 
         {dashboard && (
           <>
-            {IS_MOCK_DATA && (
-              <p className="rounded-lg border border-dashed border-[#223457] px-3 py-2 text-xs text-slate-400">
-                KPI cards, the volume chart and affiliation requests are still demo data.
-                Service catalog and incident reports are live from the API.
-              </p>
-            )}
             {notice && (
               <p className="text-sm text-slate-400" role="status">
                 {notice}

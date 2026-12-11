@@ -1,253 +1,700 @@
-import React, { useState } from "react";
+import React, { useState, useEffect, useCallback } from "react";
+
+const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:5000/api";
 
 const Financial_Log = () => {
-  const [isAddExpenceOpen, setIsAddexpenceOpen] = useState(false);
-  const Addexpence = () => {
-    setIsAddexpenceOpen(true);
+  const [vehicles, setVehicles] = useState([]);
+  const [vehicleFilter, setVehicleFilter] = useState("All");
+  const [categoryFilter, setCategoryFilter] = useState("All");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
+
+  const [page, setPage] = useState(1);
+  const limit = 5;
+
+  const [expenses, setExpenses] = useState([]);
+  const [summary, setSummary] = useState({ count: 0, totalAmount: 0 });
+  const [totalPages, setTotalPages] = useState(1);
+  const [monthlyStats, setMonthlyStats] = useState([]);
+  const [categoryStats, setCategoryStats] = useState([]);
+
+  const [loading, setLoading] = useState(true);
+  const [isAddOpen, setIsAddOpen] = useState(false);
+
+  const [vehicleId, setVehicleId] = useState("");
+  const [category, setCategory] = useState("fuel");
+  const [amount, setAmount] = useState("");
+  const [date, setDate] = useState(new Date().toISOString().split("T")[0]);
+  const [description, setDescription] = useState("");
+  const [errors, setErrors] = useState({});
+  const [apiError, setApiError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  const categoryBadgeStyles = {
+    fuel: "bg-sky-400/15 text-[#38BDF8] border border-sky-400/35",
+    mechanical: "bg-blue-500/15 text-blue-400 border border-blue-500/35",
+    detailing: "bg-cyan-400/15 text-[#22D3EE] border border-cyan-400/35",
+    insurance: "bg-indigo-500/15 text-indigo-400 border border-indigo-500/35",
   };
 
-  const expenses = [
-    {
-      id: 201,
-      date: "2026-10-15",
-      car: "BMW 4M",
-      type: "Fuel",
-      desc: "Super 95 Gasoline",
-      amount: 650,
-    },
-    {
-      id: 202,
-      date: "2026-10-05",
-      car: "Toyota Fortuner",
-      type: "Mechanical",
-      desc: "Front brake pads replacement",
-      amount: 2800,
-    },
-    {
-      id: 203,
-      date: "2026-09-28",
-      car: "BMW 4M",
-      type: "Detailing & Care",
-      desc: "Interior & exterior nano wash",
-      amount: 350,
-    },
-  ];
+  const getAuthHeaders = () => {
+    const token = localStorage.getItem("token");
+    return {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    };
+  };
 
-  const categoryBreakdown = [
-    { label: "Mechanical", amount: 2800, percentage: 74 },
-    { label: "Fuel", amount: 650, percentage: 17 },
-    { label: "Detailing & Care", amount: 350, percentage: 9 },
-  ];
+  useEffect(() => {
+    const fetchVehicles = async () => {
+      try {
+        const res = await fetch(`${API_BASE}/vehicles`, {
+          headers: getAuthHeaders(),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          const list = data.vehicles || data || [];
+          setVehicles(list);
+          if (list.length > 0) {
+            setVehicleId(list[0]._id);
+          }
+        }
+      } catch (err) {
+        console.error(err);
+      }
+    };
+    void fetchVehicles();
+  }, []);
 
-  const totalAmount = expenses.reduce((sum, item) => sum + item.amount, 0);
+  const buildQueryParams = useCallback(
+    (includeCategory = true, pagination = null) => {
+      const params = new URLSearchParams();
+      if (vehicleFilter !== "All") params.append("vehicleId", vehicleFilter);
+      if (includeCategory && categoryFilter !== "All") {
+        params.append("category", categoryFilter.toLowerCase());
+      }
+      if (fromDate) params.append("from", fromDate);
+      if (toDate) params.append("to", toDate);
+      if (pagination) {
+        params.append("page", pagination.page);
+        params.append("limit", pagination.limit);
+      }
+      return params.toString();
+    },
+    [vehicleFilter, categoryFilter, fromDate, toDate],
+  );
+
+  const fetchDashboardData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const headers = getAuthHeaders();
+      const listQuery = buildQueryParams(true, { page, limit });
+      const statsQuery = buildQueryParams(true);
+      const catQuery = buildQueryParams(false);
+
+      const [expensesRes, statsRes, categoriesRes] = await Promise.all([
+        fetch(`${API_BASE}/expenses?${listQuery}`, { headers }),
+        fetch(`${API_BASE}/expenses/statistics?${statsQuery}`, { headers }),
+        fetch(`${API_BASE}/expenses/categories?${catQuery}`, { headers }),
+      ]);
+
+      if (expensesRes.ok) {
+        const expData = await expensesRes.json();
+        setExpenses(expData.expenses || []);
+        setSummary(expData.summary || { count: 0, totalAmount: 0 });
+        setTotalPages(expData.pages || 1);
+      }
+
+      if (statsRes.ok) {
+        const statsData = await statsRes.json();
+        setMonthlyStats((statsData.monthly || []).slice(-6));
+      }
+
+      if (categoriesRes.ok) {
+        const catData = await categoriesRes.json();
+        setCategoryStats(catData.categories || []);
+      }
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setLoading(false);
+    }
+  }, [buildQueryParams, page, limit]);
+
+  useEffect(() => {
+    void fetchDashboardData();
+  }, [fetchDashboardData]);
+
+  const openAddModal = () => {
+    setErrors({});
+    setApiError("");
+    setAmount("");
+    setDescription("");
+    setIsAddOpen(true);
+  };
+
+  const validateForm = () => {
+    const newErrors = {};
+
+    if (!vehicleId) {
+      newErrors.vehicleId = "Please select a vehicle.";
+    }
+    if (!date) {
+      newErrors.date = "A valid date is required.";
+    }
+    if (amount === "" || Number.isNaN(Number(amount)) || Number(amount) < 1) {
+      newErrors.amount = "Value must be greater than or equal to 1 EGP.";
+    }
+    if (!description.trim()) {
+      newErrors.description = "Description is required.";
+    } else if (description.trim().length > 200) {
+      newErrors.description = "Description cannot exceed 200 characters.";
+    }
+
+    setErrors(newErrors);
+    return Object.keys(newErrors).length === 0;
+  };
+
+  const handleAddSubmit = async (e) => {
+    e.preventDefault();
+    setApiError("");
+
+    if (!validateForm()) return;
+
+    setSubmitting(true);
+    try {
+      const res = await fetch(`${API_BASE}/expenses`, {
+        method: "POST",
+        headers: getAuthHeaders(),
+        body: JSON.stringify({
+          vehicleId,
+          category,
+          amount: Number(amount),
+          date,
+          description: description.trim(),
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.message || "Could not record the expense.");
+      }
+
+      setIsAddOpen(false);
+      setPage(1);
+      await fetchDashboardData();
+    } catch (err) {
+      setApiError(err.message);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const formatShortDate = (isoString) => {
+    const d = new Date(isoString);
+    return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  };
+
+  const formatMonthLabel = (yyyyMm) => {
+    const [year, month] = yyyyMm.split("-");
+    const d = new Date(Number(year), Number(month) - 1, 1);
+    return d.toLocaleDateString("en-US", { month: "short" });
+  };
+
+  const capitalize = (str) => str.charAt(0).toUpperCase() + str.slice(1);
+
+  const maxMonthlyTotal = Math.max(...monthlyStats.map((m) => m.total), 1);
+
+  const normalizedCategoryStats = [
+    "mechanical",
+    "fuel",
+    "detailing",
+    "insurance",
+  ]
+    .map((catKey) => {
+      const found = categoryStats.find((c) => c.category === catKey);
+      return {
+        category: catKey,
+        total: found ? found.total : 0,
+        percentage: found ? found.percentage : 0,
+      };
+    })
+    .sort((a, b) => b.total - a.total);
+
+  const startEntry = summary.count === 0 ? 0 : (page - 1) * limit + 1;
+  const endEntry = Math.min(page * limit, summary.count);
+
+  const renderExpenseRows = () => {
+    if (loading) {
+      return (
+        <tr>
+          <td colSpan={5} className="py-10 text-center text-[#94A3B8]">
+            Loading expense ledger...
+          </td>
+        </tr>
+      );
+    }
+
+    if (expenses.length === 0) {
+      return (
+        <tr>
+          <td colSpan={5} className="py-10 text-center text-[#94A3B8]">
+            No expenses found matching your filters.
+          </td>
+        </tr>
+      );
+    }
+
+    return expenses.map((expense) => (
+      <tr key={expense._id} className="hover:bg-[#1e2f4d]/50 transition-colors">
+        <td className="py-4 px-6 text-[#94A3B8] font-semibold whitespace-nowrap">
+          {formatShortDate(expense.date)}
+        </td>
+        <td className="py-4 px-6 text-[#F0F9FF] font-bold">
+          {expense.description}
+        </td>
+        <td className="py-4 px-6 text-[#94A3B8] font-semibold whitespace-nowrap">
+          {expense.vehicleLabel}
+        </td>
+        <td className="py-4 px-6 whitespace-nowrap">
+          <span
+            className={`inline-flex items-center px-3 py-0.5 rounded-full text-xs font-extrabold ${
+              categoryBadgeStyles[expense.category] ||
+              "bg-[#1e2f4d] text-[#94A3B8] border border-[#243c63]"
+            }`}
+          >
+            {capitalize(expense.category)}
+          </span>
+        </td>
+        <td className="py-4 px-6 text-right font-extrabold text-[#F0F9FF] whitespace-nowrap">
+          {Number(expense.amount).toLocaleString()} EGP
+        </td>
+      </tr>
+    ));
+  };
 
   return (
     <div className="min-h-screen bg-[#0F172A] text-[#F0F9FF] py-10 px-4 md:px-8">
-      <div className="max-w-6xl mx-auto">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+      <div className="max-w-6xl mx-auto space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <h2 className="text-2xl md:text-3xl font-black tracking-tight text-[#F0F9FF]">
-              Immutable Expense Ledger
+              Financial log
             </h2>
-            <span className="text-sm font-semibold text-[#94A3B8]">
-              Total:{" "}
+            <p className="text-sm font-medium text-[#94A3B8] mt-1">
+              Total spent:{" "}
               <strong className="text-[#22D3EE]">
-                {totalAmount.toLocaleString()} EGP
+                {Number(summary.totalAmount || 0).toLocaleString()} EGP
               </strong>
-            </span>
+              . Saved entries are locked and cannot be edited.
+            </p>
           </div>
-          <div className="flex flex-wrap items-center gap-3">
+
+          <button
+            type="button"
+            onClick={openAddModal}
+            className="self-start sm:self-auto inline-flex items-center justify-center bg-gradient-to-r from-[#38BDF8] to-[#1D4ED8] text-white font-extrabold px-5 py-2.5 rounded-xl text-sm shadow-lg shadow-blue-700/30 hover:brightness-110 transition-all cursor-pointer"
+          >
+            Add expense
+          </button>
+        </div>
+
+        <div className="bg-[#142037] border border-[#243c63] rounded-2xl p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
             <select
-              defaultValue=""
-              className="bg-[#142037] text-[#F0F9FF] border border-[#243c63] rounded-xl px-4 py-2.5 text-sm font-semibold focus:outline-none focus:border-[#38BDF8]"
+              aria-label="Filter by vehicle"
+              value={vehicleFilter}
+              onChange={(e) => {
+                setVehicleFilter(e.target.value);
+                setPage(1);
+              }}
+              className="bg-[#0F172A] text-[#F0F9FF] border border-[#243c63] rounded-xl px-4 py-2 text-xs md:text-sm font-semibold focus:outline-none focus:border-[#38BDF8]"
             >
-              <option value="">All Vehicles</option>
-              <option value="BMW 4M">BMW 4M</option>
-              <option value="Toyota Fortuner">Toyota Fortuner</option>
+              <option value="All">All vehicles</option>
+              {vehicles.map((v) => (
+                <option key={v._id} value={v._id}>
+                  {v.name} {v.plate ? `(${v.plate})` : ""}
+                </option>
+              ))}
             </select>
 
-            <button
-              type="button"
-              onClick={Addexpence}
-              className="inline-flex items-center justify-center gap-2 bg-gradient-to-r from-[#38BDF8] to-[#1D4ED8] text-white font-extrabold px-4 py-2.5 rounded-xl text-sm shadow-lg shadow-blue-700/30 hover:brightness-110 transition-all cursor-pointer"
-            >
-              <span>➕</span>
-              <span>Add Expense</span>
-            </button>
+            {["All", "Fuel", "Mechanical", "Detailing", "Insurance"].map(
+              (tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  onClick={() => {
+                    setCategoryFilter(tab);
+                    setPage(1);
+                  }}
+                  className={`px-3.5 py-2 rounded-xl text-xs md:text-sm font-extrabold transition-all whitespace-nowrap border cursor-pointer ${
+                    categoryFilter === tab
+                      ? "bg-gradient-to-r from-[#2879f5] to-[#29b6f6] text-white border-[#7dd3fc] shadow-md shadow-sky-500/25"
+                      : "bg-[#0F172A]/60 text-[#94A3B8] border-[#243c63] hover:text-[#F0F9FF] hover:border-[#38BDF8]"
+                  }`}
+                >
+                  {tab}
+                </button>
+              ),
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-2">
+              <label
+                htmlFor="filter-from-date"
+                className="text-xs font-bold text-[#94A3B8]"
+              >
+                From
+              </label>
+              <input
+                id="filter-from-date"
+                type="date"
+                value={fromDate}
+                onChange={(e) => {
+                  setFromDate(e.target.value);
+                  setPage(1);
+                }}
+                className="bg-[#0F172A] border border-[#243c63] focus:outline-none focus:border-[#38BDF8] text-[#F0F9FF] rounded-xl px-3 py-1.5 text-xs md:text-sm font-semibold [color-scheme:dark]"
+              />
+            </div>
+
+            <div className="flex items-center gap-2">
+              <label
+                htmlFor="filter-to-date"
+                className="text-xs font-bold text-[#94A3B8]"
+              >
+                To
+              </label>
+              <input
+                id="filter-to-date"
+                type="date"
+                value={toDate}
+                onChange={(e) => {
+                  setToDate(e.target.value);
+                  setPage(1);
+                }}
+                className="bg-[#0F172A] border border-[#243c63] focus:outline-none focus:border-[#38BDF8] text-[#F0F9FF] rounded-xl px-3 py-1.5 text-xs md:text-sm font-semibold [color-scheme:dark]"
+              />
+            </div>
           </div>
         </div>
 
-        {isAddExpenceOpen && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="bg-[#142037] border border-[#243c63] rounded-2xl p-6 flex flex-col justify-between">
+            <h3 className="text-base font-extrabold text-[#F0F9FF] mb-6">
+              Spending by month
+            </h3>
+
+            {monthlyStats.length === 0 ? (
+              <div className="h-44 flex items-center justify-center text-sm text-[#94A3B8]">
+                No monthly spending data for the selected filters.
+              </div>
+            ) : (
+              <div className="h-44 flex items-end justify-between gap-3 pt-6">
+                {monthlyStats.map((item, idx) => {
+                  const isLatest = idx === monthlyStats.length - 1;
+                  const heightPercent = Math.max(
+                    15,
+                    Math.round((item.total / maxMonthlyTotal) * 100),
+                  );
+                  return (
+                    <div
+                      key={item.month}
+                      className="flex-1 flex flex-col items-center h-full justify-end"
+                    >
+                      <span
+                        className={`text-xs mb-2 font-bold ${
+                          isLatest ? "text-[#38BDF8]" : "text-[#94A3B8]"
+                        }`}
+                      >
+                        {item.total.toLocaleString()}
+                      </span>
+                      <div
+                        style={{ height: `${heightPercent}%` }}
+                        className={`w-full max-w-[54px] rounded-t-lg transition-all duration-300 ${
+                          isLatest
+                            ? "bg-gradient-to-t from-[#1D4ED8] to-[#38BDF8] shadow-lg shadow-sky-500/25"
+                            : "bg-[#1e2f4d] border-t border-x border-[#243c63]"
+                        }`}
+                      />
+                      <span
+                        className={`text-xs mt-2.5 font-bold ${
+                          isLatest ? "text-[#F0F9FF]" : "text-[#94A3B8]"
+                        }`}
+                      >
+                        {formatMonthLabel(item.month)}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="bg-[#142037] border border-[#243c63] rounded-2xl p-6">
+            <h3 className="text-base font-extrabold text-[#F0F9FF] mb-5">
+              Spending by category
+            </h3>
+
+            <div className="space-y-4">
+              {normalizedCategoryStats.map((cat) => (
+                <div key={cat.category} className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs font-bold">
+                    <span className="text-[#94A3B8]">
+                      {capitalize(cat.category)}
+                    </span>
+                    <span className="text-[#F0F9FF]">
+                      {Number(cat.total).toLocaleString()} EGP, {cat.percentage}
+                      %
+                    </span>
+                  </div>
+                  <div className="w-full h-2 bg-[#0F172A] border border-[#243c63] rounded-full overflow-hidden">
+                    <div
+                      style={{ width: `${cat.percentage}%` }}
+                      className="h-full rounded-full bg-gradient-to-r from-[#2879f5] to-[#38BDF8] transition-all duration-500"
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="bg-[#142037] border border-[#243c63] rounded-2xl overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-[#243c63] text-xs font-bold text-[#94A3B8]">
+                  <th className="py-4 px-6">Date</th>
+                  <th className="py-4 px-6">Description</th>
+                  <th className="py-4 px-6">Vehicle</th>
+                  <th className="py-4 px-6">Category</th>
+                  <th className="py-4 px-6 text-right">Amount</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#243c63]/60 text-sm">
+                {renderExpenseRows()}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="px-6 py-4 border-t border-[#243c63] flex items-center justify-between">
+            <span className="text-xs font-semibold text-[#94A3B8]">
+              Showing {startEntry} to {endEntry} of {summary.count} entries
+            </span>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                disabled={page <= 1}
+                className="px-4 py-2 rounded-xl bg-[#1e2f4d] hover:border-[#38BDF8] border border-[#243c63] text-[#F0F9FF] text-xs font-bold transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              >
+                Previous
+              </button>
+              <button
+                type="button"
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                disabled={page >= totalPages}
+                className="px-4 py-2 rounded-xl bg-[#1e2f4d] hover:border-[#38BDF8] border border-[#243c63] text-[#F0F9FF] text-xs font-bold transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {isAddOpen && (
           <div className="fixed inset-0 z-50 bg-[#080d1a]/80 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="bg-[#142037] border border-[#243c63] text-[#F0F9FF] rounded-2xl max-w-lg w-full p-6 shadow-2xl">
-              <div className="flex items-center justify-between mb-4">
-                <h3 className="text-lg font-black">
-                  ➕ Add Maintenance Expense
-                </h3>
+            <div className="bg-[#142037] border border-[#243c63] text-[#F0F9FF] rounded-3xl max-w-lg w-full p-6 md:p-7 shadow-2xl space-y-5">
+              <div className="flex items-center justify-between">
+                <h3 className="text-2xl font-black">Add expense</h3>
                 <button
                   type="button"
-                  onClick={() => setIsAddexpenceOpen(false)}
-                  className="text-[#94A3B8] hover:text-white text-lg font-bold cursor-pointer"
+                  onClick={() => setIsAddOpen(false)}
+                  className="px-3.5 py-1.5 rounded-xl bg-[#1e2f4d] border border-[#243c63] text-[#F0F9FF] hover:border-[#38BDF8] text-xs font-bold cursor-pointer"
                 >
-                  ✕
+                  Close
                 </button>
               </div>
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  setIsAddexpenceOpen(false);
-                }}
-                className="space-y-4"
-              >
+
+              <form onSubmit={handleAddSubmit} noValidate className="space-y-4">
                 <div>
-                  <label className="block text-xs font-bold text-[#94A3B8] mb-1.5">
+                  <label
+                    htmlFor="expense-vehicle"
+                    className="block text-xs font-bold text-[#94A3B8] mb-1.5"
+                  >
                     Vehicle
                   </label>
-                  <select className="w-full bg-[#0F172A] border border-[#243c63] focus:outline-none focus:border-[#38BDF8] text-[#F0F9FF] rounded-xl px-3.5 py-2.5 text-sm font-semibold">
-                    <option>BMW 4M</option>
-                    <option>Toyota Fortuner</option>
+                  <select
+                    id="expense-vehicle"
+                    value={vehicleId}
+                    onChange={(e) => {
+                      setVehicleId(e.target.value);
+                      if (errors.vehicleId) {
+                        setErrors((prev) => ({ ...prev, vehicleId: "" }));
+                      }
+                    }}
+                    className={`w-full bg-[#0F172A] border ${
+                      errors.vehicleId ? "border-red-500" : "border-[#243c63]"
+                    } focus:outline-none focus:border-[#38BDF8] text-[#F0F9FF] rounded-xl px-3.5 py-2.5 text-sm font-semibold`}
+                  >
+                    <option value="" disabled>
+                      Select a vehicle
+                    </option>
+                    {vehicles
+                      .filter((v) => v.isActive !== false)
+                      .map((v) => (
+                        <option key={v._id} value={v._id}>
+                          {v.name} {v.plate ? `(${v.plate})` : ""}
+                        </option>
+                      ))}
                   </select>
+                  {errors.vehicleId && (
+                    <p className="text-xs font-semibold text-red-400 mt-1.5">
+                      {errors.vehicleId}
+                    </p>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-bold text-[#94A3B8] mb-1.5">
+                    <label
+                      htmlFor="expense-category"
+                      className="block text-xs font-bold text-[#94A3B8] mb-1.5"
+                    >
                       Category
                     </label>
-                    <select className="w-full bg-[#0F172A] border border-[#243c63] focus:outline-none focus:border-[#38BDF8] text-[#F0F9FF] rounded-xl px-3.5 py-2.5 text-sm font-semibold">
-                      <option>Fuel</option>
-                      <option>Mechanical</option>
-                      <option>Detailing &amp; Care</option>
-                      <option>Insurance &amp; Fees</option>
+                    <select
+                      id="expense-category"
+                      value={category}
+                      onChange={(e) => setCategory(e.target.value)}
+                      className="w-full bg-[#0F172A] border border-[#243c63] focus:outline-none focus:border-[#38BDF8] text-[#F0F9FF] rounded-xl px-3.5 py-2.5 text-sm font-semibold"
+                    >
+                      <option value="fuel">Fuel</option>
+                      <option value="mechanical">Mechanical</option>
+                      <option value="detailing">Detailing</option>
+                      <option value="insurance">Insurance</option>
                     </select>
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-[#94A3B8] mb-1.5">
-                      Amount (EGP)
+                    <label
+                      htmlFor="expense-date"
+                      className="block text-xs font-bold text-[#94A3B8] mb-1.5"
+                    >
+                      Date
                     </label>
                     <input
-                      type="number"
-                      min="1"
-                      placeholder="500"
-                      required
-                      className="w-full bg-[#0F172A] border border-[#243c63] focus:outline-none focus:border-[#38BDF8] text-[#F0F9FF] rounded-xl px-3.5 py-2.5 text-sm font-semibold"
+                      id="expense-date"
+                      type="date"
+                      value={date}
+                      onChange={(e) => {
+                        setDate(e.target.value);
+                        if (errors.date) {
+                          setErrors((prev) => ({ ...prev, date: "" }));
+                        }
+                      }}
+                      className={`w-full bg-[#0F172A] border ${
+                        errors.date ? "border-red-500" : "border-[#243c63]"
+                      } focus:outline-none focus:border-[#38BDF8] text-[#F0F9FF] rounded-xl px-3.5 py-2.5 text-sm font-semibold [color-scheme:dark]`}
                     />
+                    {errors.date && (
+                      <p className="text-xs font-semibold text-red-400 mt-1.5">
+                        {errors.date}
+                      </p>
+                    )}
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-[#94A3B8] mb-1.5">
-                    Date
+                  <label
+                    htmlFor="expense-amount"
+                    className="block text-xs font-bold text-[#94A3B8] mb-1.5"
+                  >
+                    Amount (EGP)
                   </label>
                   <input
-                    type="date"
-                    required
-                    className="w-full bg-[#0F172A] border border-[#243c63] focus:outline-none focus:border-[#38BDF8] text-[#F0F9FF] rounded-xl px-3.5 py-2.5 text-sm font-semibold"
+                    id="expense-amount"
+                    type="number"
+                    placeholder="e.g. 420"
+                    value={amount}
+                    onChange={(e) => {
+                      setAmount(e.target.value);
+                      if (errors.amount) {
+                        setErrors((prev) => ({ ...prev, amount: "" }));
+                      }
+                    }}
+                    className={`w-full bg-[#0F172A] border ${
+                      errors.amount ? "border-red-500" : "border-[#243c63]"
+                    } focus:outline-none focus:border-[#38BDF8] text-[#F0F9FF] rounded-xl px-3.5 py-2.5 text-sm font-semibold`}
                   />
+                  {errors.amount && (
+                    <p className="text-xs font-semibold text-red-400 mt-1.5">
+                      {errors.amount}
+                    </p>
+                  )}
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-[#94A3B8] mb-1.5">
-                    Description
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Engine oil and filters"
-                    required
-                    className="w-full bg-[#0F172A] border border-[#243c63] focus:outline-none focus:border-[#38BDF8] text-[#F0F9FF] rounded-xl px-3.5 py-2.5 text-sm font-semibold"
+                  <div className="flex justify-between text-xs font-bold text-[#94A3B8] mb-1.5">
+                    <label htmlFor="expense-description">Description</label>
+                    <span>{description.length}/200</span>
+                  </div>
+                  <textarea
+                    id="expense-description"
+                    rows={3}
+                    placeholder="e.g. Fuel, 40 L or Oil and filter change"
+                    value={description}
+                    onChange={(e) => {
+                      setDescription(e.target.value);
+                      if (errors.description) {
+                        setErrors((prev) => ({ ...prev, description: "" }));
+                      }
+                    }}
+                    className={`w-full bg-[#0F172A] border ${
+                      errors.description ? "border-red-500" : "border-[#243c63]"
+                    } focus:outline-none focus:border-[#38BDF8] text-[#F0F9FF] rounded-xl p-3.5 text-sm resize-none`}
                   />
+                  {errors.description && (
+                    <p className="text-xs font-semibold text-red-400 mt-1.5">
+                      {errors.description}
+                    </p>
+                  )}
                 </div>
+
+                {apiError && (
+                  <p className="text-xs font-semibold text-red-400">
+                    {apiError}
+                  </p>
+                )}
+
+                <p className="text-xs text-[#94A3B8]">
+                  Once saved, this entry is permanently locked in your ledger
+                  and cannot be edited or deleted.
+                </p>
+
                 <div className="flex justify-end gap-2.5 pt-2">
                   <button
                     type="button"
-                    onClick={() => setIsAddexpenceOpen(false)}
-                    className="px-4 py-2 rounded-xl bg-[#1e2f4d] border border-[#243c63] text-[#94A3B8] hover:text-white text-sm font-bold cursor-pointer"
+                    onClick={() => setIsAddOpen(false)}
+                    className="px-4 py-2.5 rounded-xl bg-[#1e2f4d] border border-[#243c63] text-[#94A3B8] hover:text-white text-sm font-bold cursor-pointer"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
-                    className="px-5 py-2 rounded-xl bg-gradient-to-r from-[#38BDF8] to-[#1D4ED8] text-white text-sm font-extrabold shadow-lg shadow-blue-700/30 hover:brightness-110 cursor-pointer"
+                    disabled={submitting}
+                    className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#38BDF8] to-[#1D4ED8] text-white text-sm font-extrabold shadow-lg shadow-blue-700/30 hover:brightness-110 disabled:opacity-50 cursor-pointer"
                   >
-                    Record Expense
+                    {submitting ? "Saving..." : "Save expense"}
                   </button>
                 </div>
               </form>
             </div>
           </div>
         )}
-
-        <div className="bg-[#142037] border border-[#243c63] rounded-2xl p-5 md:p-6 mb-6 space-y-3.5">
-          {categoryBreakdown.map((item) => (
-            <div
-              key={item.label}
-              className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4 text-sm"
-            >
-              <span className="sm:w-36 text-[#F0F9FF] font-bold shrink-0">
-                {item.label}
-              </span>
-
-              <div className="flex-1 h-2 bg-[#243c63] rounded-full overflow-hidden">
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-[#1D4ED8] to-[#38BDF8]"
-                  style={{ width: `${item.percentage}%` }}
-                />
-              </div>
-
-              <span className="sm:w-32 sm:text-right font-extrabold text-[#22D3EE] shrink-0">
-                {item.amount.toLocaleString()} EGP ({item.percentage}%)
-              </span>
-            </div>
-          ))}
-        </div>
-        <div className="bg-[#142037] border border-[#243c63] rounded-2xl overflow-x-auto">
-          <table className="w-full border-collapse text-left text-sm">
-            <thead>
-              <tr className="bg-[#1e2f4d] text-[#bae6fd] border-b border-[#243c63]">
-                <th className="py-3.5 px-5 font-extrabold text-xs uppercase tracking-wider">
-                  Date
-                </th>
-                <th className="py-3.5 px-5 font-extrabold text-xs uppercase tracking-wider">
-                  Vehicle
-                </th>
-                <th className="py-3.5 px-5 font-extrabold text-xs uppercase tracking-wider">
-                  Category
-                </th>
-                <th className="py-3.5 px-5 font-extrabold text-xs uppercase tracking-wider">
-                  Description
-                </th>
-                <th className="py-3.5 px-5 font-extrabold text-xs uppercase tracking-wider">
-                  Amount
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#243c63]">
-              {expenses.map((expense) => (
-                <tr
-                  key={expense.id}
-                  className="hover:bg-[#1e2f4d]/40 transition-colors"
-                >
-                  <td className="py-3.5 px-5 font-bold text-[#F0F9FF] whitespace-nowrap">
-                    {expense.date}
-                  </td>
-                  <td className="py-3.5 px-5 text-[#F0F9FF] whitespace-nowrap">
-                    {expense.car}
-                  </td>
-                  <td className="py-3.5 px-5 whitespace-nowrap">
-                    <span className="inline-block bg-[#1e2f4d] text-[#22D3EE] px-3 py-1 rounded-md text-xs font-bold">
-                      {expense.type}
-                    </span>
-                  </td>
-                  <td className="py-3.5 px-5 text-[#F0F9FF]">{expense.desc}</td>
-                  <td className="py-3.5 px-5 font-black text-[#38BDF8] whitespace-nowrap">
-                    {expense.amount.toLocaleString()} EGP
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
       </div>
     </div>
   );
