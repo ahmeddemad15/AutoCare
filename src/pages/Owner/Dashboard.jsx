@@ -2,152 +2,112 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/Authentication/useAuth";
 
-/* =========================================================
-   API layer (same request shape as authApi.js)
-   Backend routes used on this page:
-     GET    /vehicles                       my cars (with oilKmUsed / oilKmRemaining)
-     POST   /vehicles                       add a car
-     PATCH  /vehicles/:id                   { odometerKm } or { oilChanged: true }
-     DELETE /vehicles/:id                   remove a car (soft delete)
-     GET    /reminders?status=pending       my open reminders
-     POST   /reminders                      add a reminder
-     PATCH  /reminders/:id/complete         mark a reminder done
-     DELETE /reminders/:id                  delete a reminder
-     GET    /bookings/my                    my bookings (for "next appointment")
-     GET    /expenses/statistics            OPTIONAL: only shown when the backend
-                                            has the expense routes mounted
-   ========================================================= */
-const API_BASE_URL =
-  import.meta.env.VITE_API_URL || "http://localhost:3000/api";
+/* Backend routes used here:
+   GET/POST /vehicles, PATCH/DELETE /vehicles/:id   ({ odometerKm } or { oilChanged: true })
+   GET/POST /reminders, PATCH /reminders/:id/complete, DELETE /reminders/:id
+   GET /bookings/my
+   GET /expenses/statistics   (optional card)
+   All validation is done in JavaScript. No HTML validation attributes are used. */
+
+const API = import.meta.env.VITE_API_URL || "http://localhost:3000/api";
 
 async function request(path, { method = "GET", token, body } = {}) {
-  const headers = {};
-  if (body !== undefined) headers["Content-Type"] = "application/json";
-  if (token) headers.Authorization = `Bearer ${token}`;
-
-  let response;
+  let res;
   try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
+    res = await fetch(API + path, {
       method,
-      headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: {
+        ...(body && { "Content-Type": "application/json" }),
+        Authorization: `Bearer ${token}`,
+      },
+      body: body && JSON.stringify(body),
     });
   } catch {
     throw new Error("Could not reach the server. Please try again.");
   }
-
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const error = new Error(
-      data.message || `Request failed (${response.status}).`,
-    );
-    error.status = response.status;
-    throw error;
-  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok)
+    throw new Error(data.message || `Request failed (${res.status}).`);
   return data;
 }
 
-/* ---------- theme strings (same as the rest of the Owner pages) ---------- */
+/* ---------- styles ---------- */
 const HEAD = "font-['Tajawal','Cairo',sans-serif]";
 const card = "rounded-[26px] border border-[#243c63] bg-[#142037]";
-const modalLabel = "block text-xs font-bold text-[#94A3B8] mb-1.5";
-const modalControl =
+const input =
   "w-full bg-[#0F172A] border border-[#243c63] focus:outline-none focus:border-[#38BDF8] text-[#F0F9FF] rounded-xl px-3.5 py-2.5 text-sm font-semibold [color-scheme:dark]";
-const modalSelect = `${modalControl} cb-select cursor-pointer appearance-none pe-10`;
 const errorText = "mt-1.5 text-xs font-bold text-red-400";
 const ghostBtn =
   "cursor-pointer rounded-xl border border-[#243c63] bg-[#1e2f4d] px-4 py-2 text-sm font-bold text-[#94A3B8] transition hover:text-white disabled:cursor-not-allowed disabled:opacity-60";
 const primaryBtn =
   "cursor-pointer rounded-xl bg-gradient-to-r from-[#38BDF8] to-[#1D4ED8] px-5 py-2 text-sm font-extrabold text-white shadow-lg shadow-blue-700/30 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60";
+const pill =
+  "font-num shrink-0 rounded-full px-3 py-1 text-[11px] font-extrabold border";
+const AMBER = "bg-amber-500/15 text-amber-300 border-amber-500/40";
+const SKY = "bg-sky-400/15 text-[#38BDF8] border-sky-400/35";
+const RED = "bg-red-500/15 text-red-300 border-red-500/40";
 
 const REMINDER_TYPES = [
-  { value: "oil_change", label: "Oil change" },
-  { value: "tires", label: "Tires" },
-  { value: "brakes", label: "Brakes" },
-  { value: "battery", label: "Battery" },
-  { value: "inspection", label: "Inspection" },
-  { value: "other", label: "Other" },
+  ["oil_change", "Oil change"],
+  ["tires", "Tires"],
+  ["brakes", "Brakes"],
+  ["battery", "Battery"],
+  ["inspection", "Inspection"],
+  ["other", "Other"],
 ];
-
 const OIL_WARNING_PERCENT = 85;
 const VISIBLE_REMINDERS = 5;
 
-/* ---------- small helpers ---------- */
-const pad = (n) => String(n).padStart(2, "0");
+/* ---------- helpers ---------- */
+const todayISO = () => new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD, local time
+const fmtKm = (n) => Number(n).toLocaleString("en-US");
+const money = (n) => `${Number(n || 0).toLocaleString("en-US")} EGP`;
+const isNumber = (v) => String(v).trim() !== "" && Number.isFinite(Number(v));
 
-function todayISO() {
-  const now = new Date();
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-}
-
-// whole days from today to a date ("2026-12-20" or a full ISO string)
-function daysFromToday(iso) {
-  const [y, m, d] = String(iso).slice(0, 10).split("-").map(Number);
-  const now = new Date();
-  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
-  return Math.round((Date.UTC(y, m - 1, d) - today) / 86400000);
-}
-
-// dates are stored at UTC midnight, so they are read back in UTC
-function formatDate(iso, options = { month: "short", day: "numeric" }) {
-  const [y, m, d] = String(iso).slice(0, 10).split("-").map(Number);
-  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-US", {
-    ...options,
-    timeZone: "UTC",
-  });
-}
+// dates are stored at UTC midnight, so read them back in UTC
+const toUTC = (iso) => new Date(`${String(iso).slice(0, 10)}T00:00:00Z`);
+const daysFromToday = (iso) =>
+  Math.round((toUTC(iso) - toUTC(todayISO())) / 864e5);
+const formatDate = (iso, opts = { month: "short", day: "numeric" }) =>
+  toUTC(iso).toLocaleDateString("en-US", { ...opts, timeZone: "UTC" });
 
 // "10:00 AM" -> 600, used to sort appointments of the same day
 function slotMinutes(slot) {
-  const match = /^(\d{1,2}):(\d{2})\s*(AM|PM)?$/i.exec(
-    String(slot ?? "").trim(),
-  );
-  if (!match) return 0;
-  let hours = Number(match[1]) % 12;
-  if ((match[3] || "").toUpperCase() === "PM") hours += 12;
-  return hours * 60 + Number(match[2]);
+  const m = /^(\d{1,2}):(\d{2})\s*(AM|PM)?$/i.exec(String(slot ?? "").trim());
+  if (!m) return 0;
+  const pm = (m[3] || "").toUpperCase() === "PM";
+  return ((Number(m[1]) % 12) + (pm ? 12 : 0)) * 60 + Number(m[2]);
 }
 
-function oilInfo(vehicle) {
-  const used = Number(vehicle.oilKmUsed ?? 0);
-  const remaining = Number(vehicle.oilKmRemaining ?? 0);
-  const interval = used + remaining || 10000;
-  const percent = Math.min(100, Math.round((used / interval) * 100));
+function oilInfo(v) {
+  const used = Number(v.oilKmUsed ?? 0);
+  const remaining = Number(v.oilKmRemaining ?? 0);
+  const percent = Math.min(
+    100,
+    Math.round((used / (used + remaining || 10000)) * 100),
+  );
   return { remaining, percent, hot: percent >= OIL_WARNING_PERCENT };
 }
 
 function reminderBadge(days) {
-  if (days < 0) {
+  if (days < 0)
     return {
       text: `${-days} ${days === -1 ? "day" : "days"} overdue`,
-      style: "bg-red-500/15 text-red-300 border border-red-500/40",
+      style: RED,
     };
-  }
-  if (days === 0) {
-    return {
-      text: "Due today",
-      style: "bg-amber-500/15 text-amber-300 border border-amber-500/40",
-    };
-  }
+  if (days === 0) return { text: "Due today", style: AMBER };
   return {
     text: `In ${days} ${days === 1 ? "day" : "days"}`,
-    style:
-      days <= 14
-        ? "bg-amber-500/15 text-amber-300 border border-amber-500/40"
-        : "bg-sky-400/15 text-[#38BDF8] border border-sky-400/35",
+    style: days <= 14 ? AMBER : SKY,
   };
 }
 
-const money = (n) => `${Number(n || 0).toLocaleString("en-US")} EGP`;
-
 /* =========================================================
-   Generic modal
+   Shared modal + form pieces
    ========================================================= */
 function Modal({ title, onClose, children }) {
   useEffect(() => {
-    const onKey = (event) => {
-      if (event.key === "Escape") onClose();
-    };
+    const onKey = (e) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
@@ -177,158 +137,158 @@ function Modal({ title, onClose, children }) {
   );
 }
 
+function Field({ label, hint, error, children }) {
+  return (
+    <label className="block">
+      <span className="mb-1.5 block text-xs font-bold text-[#94A3B8]">
+        {label}
+      </span>
+      {children}
+      {hint && (
+        <span className="mt-1 block text-[11px] text-[#94A3B8]">{hint}</span>
+      )}
+      {error && <span className={`${errorText} block`}>{error}</span>}
+    </label>
+  );
+}
+
+// form state + JS validation + submit, shared by both modals
+function useForm(initial, validate, submit) {
+  const [form, setForm] = useState(initial);
+  const [errors, setErrors] = useState({});
+  const [saving, setSaving] = useState(false);
+
+  const set = (key) => (e) =>
+    setForm((f) => ({ ...f, [key]: e.target?.value ?? e }));
+
+  async function onSubmit(e) {
+    e.preventDefault();
+    const found = validate(form);
+    setErrors(found);
+    if (Object.keys(found).length) return;
+    setSaving(true);
+    try {
+      await submit(form);
+    } catch (err) {
+      setErrors({ server: err.message });
+      setSaving(false);
+    }
+  }
+  return { form, set, errors, saving, onSubmit };
+}
+
+function FormActions({ saving, saveText, onClose, error }) {
+  return (
+    <>
+      {error && <p className={errorText}>{error}</p>}
+      <div className="flex justify-end gap-2.5 pt-2">
+        <button type="button" onClick={onClose} className={ghostBtn}>
+          Cancel
+        </button>
+        <button type="submit" disabled={saving} className={primaryBtn}>
+          {saving ? "Saving..." : saveText}
+        </button>
+      </div>
+    </>
+  );
+}
+
 /* =========================================================
    Add vehicle  ->  POST /vehicles
    ========================================================= */
 function AddVehicleModal({ token, onClose, onCreated }) {
-  const [form, setForm] = useState({
-    name: "",
-    year: "",
-    plate: "",
-    odometerKm: "",
-  });
-  const [errors, setErrors] = useState({});
-  const [serverError, setServerError] = useState("");
-  const [saving, setSaving] = useState(false);
-
-  const change = (field, value) => setForm((c) => ({ ...c, [field]: value }));
-
-  // same rules the backend vehicle model uses
-  function validate() {
-    const found = {};
-    const name = form.name.trim();
-    const year = Number(form.year);
-    const maxYear = new Date().getFullYear() + 1;
-
-    if (!name) found.name = "Enter the make and model.";
-    else if (!/[A-Za-z]/.test(name))
-      found.name = "Write the name in English letters.";
-    else if (name.length > 100) found.name = "Up to 100 characters.";
-
-    if (!Number.isInteger(year) || year < 1980 || year > maxYear) {
-      found.year = `Enter a year between 1980 and ${maxYear}.`;
-    }
-    if (!form.plate.trim()) found.plate = "Enter the plate number.";
-    else if (form.plate.trim().length > 20)
-      found.plate = "Up to 20 characters.";
-
-    const km = Number(form.odometerKm);
-    if (form.odometerKm === "" || !Number.isFinite(km) || km < 0) {
-      found.odometerKm = "Enter the current odometer in km.";
-    }
-    return found;
-  }
-
-  async function handleSubmit(event) {
-    event.preventDefault();
-    const found = validate();
-    setErrors(found);
-    setServerError("");
-    if (Object.keys(found).length > 0) return;
-
-    setSaving(true);
-    try {
+  const { form, set, errors, saving, onSubmit } = useForm(
+    { name: "", year: "", plate: "", odometerKm: "" },
+    (f) => {
+      const e = {};
+      const name = f.name.trim();
+      const plate = f.plate.trim();
+      const maxYear = new Date().getFullYear() + 1;
+      if (!name) e.name = "Enter the make and model.";
+      else if (!/[A-Za-z]/.test(name))
+        e.name = "Write the name in English letters.";
+      else if (name.length > 100) e.name = "Up to 100 characters.";
+      const year = Number(f.year);
+      if (!Number.isInteger(year) || year < 1980 || year > maxYear)
+        e.year = `Enter a year between 1980 and ${maxYear}.`;
+      if (!plate) e.plate = "Enter the plate number.";
+      else if (plate.length > 20) e.plate = "Up to 20 characters.";
+      if (!isNumber(f.odometerKm) || Number(f.odometerKm) < 0)
+        e.odometerKm = "Enter the current odometer in km.";
+      return e;
+    },
+    async (f) => {
       const { vehicle } = await request("/vehicles", {
         method: "POST",
         token,
         body: {
-          name: form.name.trim(),
-          year: Number(form.year),
-          plate: form.plate.trim(),
-          odometerKm: Number(form.odometerKm),
+          name: f.name.trim(),
+          year: Number(f.year),
+          plate: f.plate.trim(),
+          odometerKm: Number(f.odometerKm),
         },
       });
       onCreated(vehicle);
-    } catch (error) {
-      setServerError(error.message);
-      setSaving(false);
-    }
-  }
+    },
+  );
 
   return (
     <Modal title="🚘 Add a vehicle" onClose={onClose}>
-      <form onSubmit={handleSubmit} noValidate className="space-y-4">
+      <form onSubmit={onSubmit} noValidate className="space-y-4">
         <div className="grid gap-3 sm:grid-cols-2">
-          <div>
-            <label className={modalLabel} htmlFor="veh-name">
-              Make and model
-            </label>
+          <Field
+            label="Make and model"
+            hint="English letters only, up to 100 characters."
+            error={errors.name}
+          >
             <input
-              id="veh-name"
               value={form.name}
-              onChange={(e) => change("name", e.target.value)}
-              maxLength={100}
+              onChange={set("name")}
               placeholder="Nissan Sunny"
-              className={modalControl}
+              className={input}
             />
-            <p className="mt-1 text-[11px] text-[#94A3B8]">
-              English letters only, up to 100 characters.
-            </p>
-            {errors.name && <p className={errorText}>{errors.name}</p>}
-          </div>
-          <div>
-            <label className={modalLabel} htmlFor="veh-year">
-              Year
-            </label>
+          </Field>
+          <Field label="Year" error={errors.year}>
             <input
-              id="veh-year"
-              type="number"
               value={form.year}
-              onChange={(e) => change("year", e.target.value)}
+              onChange={set("year")}
+              inputMode="numeric"
               placeholder="2022"
-              className={modalControl}
+              className={input}
             />
-            {errors.year && <p className={errorText}>{errors.year}</p>}
-          </div>
-          <div>
-            <label className={modalLabel} htmlFor="veh-plate">
-              Plate number
-            </label>
+          </Field>
+          <Field
+            label="Plate number"
+            hint="One active car per plate on your account."
+            error={errors.plate}
+          >
             <input
-              id="veh-plate"
               value={form.plate}
-              onChange={(e) => change("plate", e.target.value)}
-              maxLength={20}
+              onChange={set("plate")}
               placeholder="ABC 1234"
-              className={modalControl}
+              className={input}
             />
-            <p className="mt-1 text-[11px] text-[#94A3B8]">
-              One active car per plate on your account.
-            </p>
-            {errors.plate && <p className={errorText}>{errors.plate}</p>}
-          </div>
-          <div>
-            <label className={modalLabel} htmlFor="veh-km">
-              Odometer (km)
-            </label>
+          </Field>
+          <Field
+            label="Odometer (km)"
+            hint="The oil counter starts from this reading."
+            error={errors.odometerKm}
+          >
             <input
-              id="veh-km"
-              type="number"
-              min="0"
               value={form.odometerKm}
-              onChange={(e) => change("odometerKm", e.target.value)}
+              onChange={set("odometerKm")}
+              inputMode="numeric"
               placeholder="45000"
-              className={modalControl}
+              className={input}
             />
-            <p className="mt-1 text-[11px] text-[#94A3B8]">
-              The oil counter starts from this reading.
-            </p>
-            {errors.odometerKm && (
-              <p className={errorText}>{errors.odometerKm}</p>
-            )}
-          </div>
+          </Field>
         </div>
-
-        {serverError && <p className={errorText}>{serverError}</p>}
-
-        <div className="flex justify-end gap-2.5 pt-2">
-          <button type="button" onClick={onClose} className={ghostBtn}>
-            Cancel
-          </button>
-          <button type="submit" disabled={saving} className={primaryBtn}>
-            {saving ? "Saving..." : "Save vehicle"}
-          </button>
-        </div>
+        <FormActions
+          saving={saving}
+          saveText="Save vehicle"
+          onClose={onClose}
+          error={errors.server}
+        />
       </form>
     </Modal>
   );
@@ -338,253 +298,190 @@ function AddVehicleModal({ token, onClose, onCreated }) {
    Add reminder  ->  POST /reminders
    ========================================================= */
 function AddReminderModal({ token, vehicles, onClose, onCreated }) {
-  const [form, setForm] = useState({
-    vehicleId: vehicles[0]?._id || "",
-    title: "",
-    type: "other",
-    dueDate: "",
-    notes: "",
-  });
-  const [errors, setErrors] = useState({});
-  const [serverError, setServerError] = useState("");
-  const [saving, setSaving] = useState(false);
-
-  const change = (field, value) => setForm((c) => ({ ...c, [field]: value }));
-
-  function validate() {
-    const found = {};
-    if (!form.vehicleId) found.vehicleId = "Choose a vehicle.";
-    const title = form.title.trim();
-    if (!title) found.title = "Tell us what you need to remember.";
-    else if (title.length > 100) found.title = "Up to 100 characters.";
-    if (!form.dueDate) found.dueDate = "Pick a due date.";
-    else if (form.dueDate < todayISO())
-      found.dueDate = "Pick today or a later date.";
-    if (form.notes.length > 500) found.notes = "Up to 500 characters.";
-    return found;
-  }
-
-  async function handleSubmit(event) {
-    event.preventDefault();
-    const found = validate();
-    setErrors(found);
-    setServerError("");
-    if (Object.keys(found).length > 0) return;
-
-    setSaving(true);
-    try {
+  const { form, set, errors, saving, onSubmit } = useForm(
+    {
+      vehicleId: vehicles[0]?._id || "",
+      title: "",
+      type: "other",
+      dueDate: "",
+      notes: "",
+    },
+    (f) => {
+      const e = {};
+      const title = f.title.trim();
+      if (!f.vehicleId) e.vehicleId = "Choose a vehicle.";
+      if (!title) e.title = "Tell us what you need to remember.";
+      else if (title.length > 100) e.title = "Up to 100 characters.";
+      if (!f.dueDate) e.dueDate = "Pick a due date.";
+      else if (f.dueDate < todayISO())
+        e.dueDate = "Pick today or a later date.";
+      if (f.notes.length > 500) e.notes = "Up to 500 characters.";
+      return e;
+    },
+    async (f) => {
       const body = {
-        vehicleId: form.vehicleId,
-        title: form.title.trim(),
-        type: form.type,
-        dueDate: form.dueDate,
+        vehicleId: f.vehicleId,
+        title: f.title.trim(),
+        type: f.type,
+        dueDate: f.dueDate,
       };
-      if (form.notes.trim()) body.notes = form.notes.trim();
-
+      if (f.notes.trim()) body.notes = f.notes.trim();
       const { reminder } = await request("/reminders", {
         method: "POST",
         token,
         body,
       });
       onCreated(reminder);
-    } catch (error) {
-      setServerError(error.message);
-      setSaving(false);
-    }
+    },
+  );
+
+  if (vehicles.length === 0) {
+    return (
+      <Modal title="🔔 Add a reminder" onClose={onClose}>
+        <p className="mb-4 text-sm text-[#94A3B8]">
+          Add a vehicle first, then you can set reminders for it.
+        </p>
+        <div className="flex justify-end">
+          <button type="button" onClick={onClose} className={ghostBtn}>
+            Close
+          </button>
+        </div>
+      </Modal>
+    );
   }
 
   return (
     <Modal title="🔔 Add a reminder" onClose={onClose}>
-      {vehicles.length === 0 ? (
-        <div className="space-y-4">
-          <p className="text-sm text-[#94A3B8]">
-            Add a vehicle first, then you can set reminders for it.
-          </p>
-          <div className="flex justify-end">
-            <button type="button" onClick={onClose} className={ghostBtn}>
-              Close
-            </button>
+      <form onSubmit={onSubmit} noValidate className="space-y-4">
+        <Field label="Vehicle" error={errors.vehicleId}>
+          <select
+            value={form.vehicleId}
+            onChange={set("vehicleId")}
+            className={`${input} cursor-pointer`}
+          >
+            {vehicles.map((v) => (
+              <option key={v._id} value={v._id}>
+                {v.name} ({v.plate})
+              </option>
+            ))}
+          </select>
+        </Field>
+
+        <Field label="What do you need to remember?" error={errors.title}>
+          <input
+            value={form.title}
+            onChange={set("title")}
+            placeholder="Brake check"
+            className={input}
+          />
+        </Field>
+
+        <div>
+          <span className="mb-1.5 block text-xs font-bold text-[#94A3B8]">
+            Type
+          </span>
+          <div className="flex flex-wrap gap-2">
+            {REMINDER_TYPES.map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={form.type === value}
+                onClick={() => set("type")(value)}
+                className={`cursor-pointer rounded-xl border px-3.5 py-2 text-xs font-extrabold transition ${
+                  form.type === value
+                    ? "border-[#7dd3fc] bg-gradient-to-r from-[#2879f5] to-[#29b6f6] text-white"
+                    : "border-[#243c63] bg-[#0F172A]/60 text-[#94A3B8] hover:border-[#38BDF8] hover:text-[#F0F9FF]"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
           </div>
         </div>
-      ) : (
-        <form onSubmit={handleSubmit} noValidate className="space-y-4">
-          <div>
-            <label className={modalLabel} htmlFor="rem-vehicle">
-              Vehicle
-            </label>
-            <select
-              id="rem-vehicle"
-              value={form.vehicleId}
-              onChange={(e) => change("vehicleId", e.target.value)}
-              className={modalSelect}
-            >
-              {vehicles.map((v) => (
-                <option key={v._id} value={v._id}>
-                  {v.name} ({v.plate})
-                </option>
-              ))}
-            </select>
-            {errors.vehicleId && (
-              <p className={errorText}>{errors.vehicleId}</p>
-            )}
-          </div>
 
-          <div>
-            <label className={modalLabel} htmlFor="rem-title">
-              What do you need to remember?
-            </label>
-            <input
-              id="rem-title"
-              value={form.title}
-              onChange={(e) => change("title", e.target.value)}
-              maxLength={100}
-              placeholder="Brake check"
-              className={modalControl}
-            />
-            {errors.title && <p className={errorText}>{errors.title}</p>}
-          </div>
+        <Field
+          label="Due date"
+          hint="Pick today or a later date."
+          error={errors.dueDate}
+        >
+          <input
+            type="date"
+            value={form.dueDate}
+            onChange={set("dueDate")}
+            className={input}
+          />
+        </Field>
 
-          <div>
-            <span className={modalLabel}>Type</span>
-            <div className="flex flex-wrap gap-2">
-              {REMINDER_TYPES.map((t) => {
-                const active = form.type === t.value;
-                return (
-                  <button
-                    key={t.value}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => change("type", t.value)}
-                    className={`cursor-pointer rounded-xl border px-3.5 py-2 text-xs font-extrabold transition ${
-                      active
-                        ? "border-[#7dd3fc] bg-gradient-to-r from-[#2879f5] to-[#29b6f6] text-white"
-                        : "border-[#243c63] bg-[#0F172A]/60 text-[#94A3B8] hover:border-[#38BDF8] hover:text-[#F0F9FF]"
-                    }`}
-                  >
-                    {t.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+        <Field
+          label={`Notes (optional) ${form.notes.length}/500`}
+          error={errors.notes}
+        >
+          <textarea
+            rows="3"
+            value={form.notes}
+            onChange={set("notes")}
+            placeholder="Front pads feel worn"
+            className={`${input} resize-none`}
+          />
+        </Field>
 
-          <div>
-            <label className={modalLabel} htmlFor="rem-date">
-              Due date
-            </label>
-            <input
-              id="rem-date"
-              type="date"
-              min={todayISO()}
-              value={form.dueDate}
-              onChange={(e) => change("dueDate", e.target.value)}
-              className={modalControl}
-            />
-            <p className="mt-1 text-[11px] text-[#94A3B8]">
-              Pick today or a later date.
-            </p>
-            {errors.dueDate && <p className={errorText}>{errors.dueDate}</p>}
-          </div>
-
-          <div>
-            <div className="flex items-center justify-between">
-              <label className={modalLabel} htmlFor="rem-notes">
-                Notes (optional)
-              </label>
-              <span className="font-num text-[11px] text-[#94A3B8]">
-                {form.notes.length}/500
-              </span>
-            </div>
-            <textarea
-              id="rem-notes"
-              rows="3"
-              maxLength={500}
-              value={form.notes}
-              onChange={(e) => change("notes", e.target.value)}
-              placeholder="Front pads feel worn"
-              className={`${modalControl} resize-none`}
-            />
-            {errors.notes && <p className={errorText}>{errors.notes}</p>}
-          </div>
-
-          {serverError && <p className={errorText}>{serverError}</p>}
-
-          <div className="flex justify-end gap-2.5 pt-2">
-            <button type="button" onClick={onClose} className={ghostBtn}>
-              Cancel
-            </button>
-            <button type="submit" disabled={saving} className={primaryBtn}>
-              {saving ? "Saving..." : "Save reminder"}
-            </button>
-          </div>
-        </form>
-      )}
+        <FormActions
+          saving={saving}
+          saveText="Save reminder"
+          onClose={onClose}
+          error={errors.server}
+        />
+      </form>
     </Modal>
   );
 }
 
 /* =========================================================
-   One vehicle in "Your vehicles"
+   One vehicle: oil bar, odometer update, mark oil changed, remove
    ========================================================= */
-function VehicleRow({ vehicle, token, onUpdated, onRemoved, onBookOil }) {
+function VehicleRow({ vehicle, token, onUpdated, onRemoved }) {
   const [km, setKm] = useState(String(vehicle.odometerKm));
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState("");
   const [confirmRemove, setConfirmRemove] = useState(false);
-
   const { remaining, percent, hot } = oilInfo(vehicle);
 
-  async function patch(kind, body) {
+  async function run(kind, options, onOk) {
     setBusy(kind);
     setMessage("");
     try {
-      const { vehicle: updated } = await request(`/vehicles/${vehicle._id}`, {
-        method: "PATCH",
-        token,
-        body,
-      });
-      setKm(String(updated.odometerKm));
-      onUpdated(updated);
-    } catch (error) {
-      setMessage(error.message);
-    } finally {
+      onOk(await request(`/vehicles/${vehicle._id}`, { token, ...options }));
+    } catch (e) {
+      setMessage(e.message);
       setBusy("");
     }
   }
+
+  const done = ({ vehicle: v }) => {
+    setKm(String(v.odometerKm));
+    onUpdated(v);
+    setBusy("");
+  };
 
   function updateOdometer() {
-    const value = Number(km);
-    if (km === "" || !Number.isFinite(value)) {
-      setMessage("Enter the odometer in km.");
-      return;
-    }
+    if (!isNumber(km)) return setMessage("Enter the odometer in km.");
     // the backend only lets the odometer go up
-    if (value < vehicle.odometerKm) {
-      setMessage(
-        `Odometer must be at least ${Number(vehicle.odometerKm).toLocaleString("en-US")} km.`,
+    if (Number(km) < vehicle.odometerKm)
+      return setMessage(
+        `Odometer must be at least ${fmtKm(vehicle.odometerKm)} km.`,
       );
-      return;
-    }
-    patch("odometer", { odometerKm: value });
-  }
-
-  async function removeVehicle() {
-    setBusy("remove");
-    setMessage("");
-    try {
-      await request(`/vehicles/${vehicle._id}`, { method: "DELETE", token });
-      onRemoved(vehicle._id);
-    } catch (error) {
-      setMessage(error.message);
-      setBusy("");
-    }
+    run(
+      "odometer",
+      { method: "PATCH", body: { odometerKm: Number(km) } },
+      done,
+    );
   }
 
   return (
     <div className="rounded-2xl border border-[#243c63] bg-[#0F172A]/50 p-5">
       <div className="flex flex-wrap items-center justify-between gap-1.5">
         <div className="flex items-baseline gap-2">
-          <span aria-hidden="true" className="mr-0.5 self-center text-[17px]">
+          <span aria-hidden="true" className="self-center text-[17px]">
             🚘
           </span>
           <span className={`${HEAD} text-xl font-extrabold`}>
@@ -593,7 +490,7 @@ function VehicleRow({ vehicle, token, onUpdated, onRemoved, onBookOil }) {
           <span className="text-[15px] text-[#94A3B8]">{vehicle.plate}</span>
         </div>
         <span className="font-num text-[15px] font-semibold text-[#94A3B8]">
-          {Number(vehicle.odometerKm).toLocaleString("en-US")} km
+          {fmtKm(vehicle.odometerKm)} km
         </span>
       </div>
 
@@ -606,40 +503,26 @@ function VehicleRow({ vehicle, token, onUpdated, onRemoved, onBookOil }) {
         className="mb-4 mt-5 h-[9px] overflow-hidden rounded-full bg-[#2a4271]"
       >
         <i
-          className={`block h-full rounded-full ${
-            hot ? "bg-red-500" : "bg-gradient-to-r from-[#1D4ED8] to-[#38BDF8]"
-          }`}
+          className={`block h-full rounded-full ${hot ? "bg-red-500" : "bg-gradient-to-r from-[#1D4ED8] to-[#38BDF8]"}`}
           style={{ width: `${percent}%` }}
         />
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <span
-          className={`text-[15px] font-bold ${hot ? "text-red-400" : "text-[#29b6f6]"}`}
-        >
-          {remaining === 0
-            ? "⚠️ Oil change overdue"
-            : hot
-              ? `⚠️ Oil change due in ${remaining.toLocaleString("en-US")} km`
-              : `Oil change due in ${remaining.toLocaleString("en-US")} km`}
-        </span>
-        <button
-          type="button"
-          onClick={() => onBookOil(vehicle._id)}
-          className={hot ? primaryBtn : ghostBtn}
-        >
-          {hot ? "Book oil change" : "Book a service"}
-        </button>
-      </div>
+      <p
+        className={`text-[15px] font-bold ${hot ? "text-red-400" : "text-[#29b6f6]"}`}
+      >
+        {remaining === 0
+          ? "⚠️ Oil change overdue"
+          : `${hot ? "⚠️ " : ""}Oil change due in ${fmtKm(remaining)} km`}
+      </p>
 
       <div className="mt-4 flex flex-wrap items-center gap-2.5">
         <input
-          type="number"
-          min={vehicle.odometerKm}
           value={km}
           onChange={(e) => setKm(e.target.value)}
+          inputMode="numeric"
           aria-label={`${vehicle.name} odometer in km`}
-          className={`${modalControl} font-num !w-36`}
+          className={`${input} font-num !w-36`}
         />
         <button
           type="button"
@@ -651,7 +534,9 @@ function VehicleRow({ vehicle, token, onUpdated, onRemoved, onBookOil }) {
         </button>
         <button
           type="button"
-          onClick={() => patch("oil", { oilChanged: true })}
+          onClick={() =>
+            run("oil", { method: "PATCH", body: { oilChanged: true } }, done)
+          }
           disabled={busy !== ""}
           className={ghostBtn}
         >
@@ -663,7 +548,11 @@ function VehicleRow({ vehicle, token, onUpdated, onRemoved, onBookOil }) {
             Remove this car?
             <button
               type="button"
-              onClick={removeVehicle}
+              onClick={() =>
+                run("remove", { method: "DELETE" }, () =>
+                  onRemoved(vehicle._id),
+                )
+              }
               disabled={busy !== ""}
               className="cursor-pointer rounded-lg border border-red-500/50 bg-red-500/15 px-3 py-1.5 text-red-300 hover:bg-red-500/25 disabled:opacity-60"
             >
@@ -709,9 +598,8 @@ export default function Dashboard() {
   const [bookings, setBookings] = useState([]);
   const [spent, setSpent] = useState(null); // { total, thisMonth } or null
 
-  const [showAddVehicle, setShowAddVehicle] = useState(false);
-  const [showAddReminder, setShowAddReminder] = useState(false);
-  const [showAllReminders, setShowAllReminders] = useState(false);
+  const [modal, setModal] = useState(""); // "vehicle" | "reminder" | ""
+  const [showAll, setShowAll] = useState(false);
   const [reminderBusy, setReminderBusy] = useState("");
   const [reminderError, setReminderError] = useState("");
 
@@ -719,49 +607,46 @@ export default function Dashboard() {
     if (!token) return;
     let cancelled = false;
 
-    async function load() {
+    (async () => {
       try {
-        const [vehicleData, reminderData, bookingData] = await Promise.all([
+        const [v, r, b] = await Promise.all([
           request("/vehicles", { token }),
           request("/reminders?status=pending&limit=100", { token }),
           request("/bookings/my", { token }),
         ]);
         if (cancelled) return;
-        setVehicles(vehicleData.vehicles || []);
-        setReminders(reminderData.reminders || []);
-        setBookings(bookingData.bookings || []);
+        setVehicles(v.vehicles || []);
+        setReminders(r.reminders || []);
+        setBookings(b.bookings || []);
         setStatus("ready");
-      } catch (error) {
-        if (cancelled) return;
-        setLoadError(error.message);
-        setStatus("error");
+      } catch (e) {
+        if (!cancelled) {
+          setLoadError(e.message);
+          setStatus("error");
+        }
         return;
       }
 
-      // Optional card: only appears when the backend serves the expense routes
+      // optional card: stays hidden if the backend has no expense routes
       try {
-        const stats = await request("/expenses/statistics", { token });
+        const s = await request("/expenses/statistics", { token });
         if (cancelled) return;
-        const monthKey = new Date().toISOString().slice(0, 7);
+        const month = new Date().toISOString().slice(0, 7);
         const thisMonth =
-          (stats.monthly || []).find((m) => m.month === monthKey)?.total || 0;
-        setSpent({ total: stats.totalAmount || 0, thisMonth });
+          (s.monthly || []).find((m) => m.month === month)?.total || 0;
+        setSpent({ total: s.totalAmount || 0, thisMonth });
       } catch {
-        /* expenses are not available, so the card stays hidden */
+        /* ignore */
       }
-    }
+    })();
 
-    load();
     return () => {
       cancelled = true;
     };
   }, [token, reloadKey]);
 
   /* ---------- derived data ---------- */
-  const vehicleName = (id) =>
-    vehicles.find((v) => v._id === id)?.name || "Removed vehicle";
-
-  const nextBooking = bookings
+  const upcoming = bookings
     .filter(
       (b) =>
         ["pending", "confirmed"].includes(b.status) &&
@@ -771,76 +656,52 @@ export default function Dashboard() {
       (a, b) =>
         String(a.appointmentDate).localeCompare(String(b.appointmentDate)) ||
         slotMinutes(a.timeSlot) - slotMinutes(b.timeSlot),
-    )[0];
-
-  const upcomingCount = bookings.filter(
-    (b) =>
-      ["pending", "confirmed"].includes(b.status) &&
-      String(b.appointmentDate).slice(0, 10) >= todayISO(),
-  ).length;
+    );
+  const nextBooking = upcoming[0];
 
   const oilDue = vehicles.filter((v) => oilInfo(v).hot).length;
   const overdue = reminders.filter((r) => daysFromToday(r.dueDate) < 0).length;
   const attention = oilDue + overdue;
 
-  const shownReminders = showAllReminders
+  const vehicleName = (id) =>
+    vehicles.find((v) => v._id === id)?.name || "Removed vehicle";
+  const shownReminders = showAll
     ? reminders
     : reminders.slice(0, VISIBLE_REMINDERS);
 
   /* ---------- handlers ---------- */
-  const goBook = (vehicleId) =>
-    navigate("/Owner/Centers_and_Booking", {
-      state: vehicleId ? { vehicleId } : undefined,
-    });
+  const goBook = () => navigate("/Owner/Centers_and_Booking");
 
-  const replaceVehicle = (updated) =>
-    setVehicles((list) =>
-      list.map((v) => (v._id === updated._id ? updated : v)),
-    );
-
+  const replaceVehicle = (u) =>
+    setVehicles((l) => l.map((v) => (v._id === u._id ? u : v)));
   const removeVehicle = (id) =>
-    setVehicles((list) => list.filter((v) => v._id !== id));
+    setVehicles((l) => l.filter((v) => v._id !== id));
 
-  async function completeReminder(id) {
+  async function reminderAction(id, path, method) {
     setReminderBusy(id);
     setReminderError("");
     try {
-      await request(`/reminders/${id}/complete`, { method: "PATCH", token });
-      setReminders((list) => list.filter((r) => r._id !== id));
-    } catch (error) {
-      setReminderError(error.message);
+      await request(`/reminders/${id}${path}`, { method, token });
+      setReminders((l) => l.filter((r) => r._id !== id));
+    } catch (e) {
+      setReminderError(e.message);
     } finally {
       setReminderBusy("");
     }
   }
 
-  async function deleteReminder(id) {
-    setReminderBusy(id);
-    setReminderError("");
-    try {
-      await request(`/reminders/${id}`, { method: "DELETE", token });
-      setReminders((list) => list.filter((r) => r._id !== id));
-    } catch (error) {
-      setReminderError(error.message);
-    } finally {
-      setReminderBusy("");
-    }
-  }
-
-  const addReminder = (reminder) => {
-    setReminders((list) =>
-      [...list, reminder].sort((a, b) =>
+  const addReminder = (r) => {
+    setReminders((l) =>
+      [...l, r].sort((a, b) =>
         String(a.dueDate).localeCompare(String(b.dueDate)),
       ),
     );
-    setShowAddReminder(false);
+    setModal("");
   };
-
-  const addVehicle = (vehicle) => {
-    setVehicles((list) => [vehicle, ...list]);
-    setShowAddVehicle(false);
+  const addVehicle = (v) => {
+    setVehicles((l) => [v, ...l]);
+    setModal("");
   };
-
   const retry = () => {
     setStatus("loading");
     setLoadError("");
@@ -885,7 +746,7 @@ export default function Dashboard() {
         : "None booked",
       sub: nextBooking
         ? nextBooking.center?.name || ""
-        : "Book a service to get started",
+        : "No upcoming appointments",
       small: true,
     },
     ...(spent
@@ -910,16 +771,13 @@ export default function Dashboard() {
   return (
     <>
       {/* toolbar */}
-      <div className="mb-5 flex flex-wrap items-center justify-end gap-3">
+      <div className="mb-5 flex justify-end">
         <button
           type="button"
-          onClick={() => setShowAddVehicle(true)}
+          onClick={() => setModal("vehicle")}
           className={ghostBtn}
         >
           Add vehicle
-        </button>
-        <button type="button" onClick={() => goBook()} className={primaryBtn}>
-          Book a service
         </button>
       </div>
 
@@ -944,9 +802,7 @@ export default function Dashboard() {
                 {k.label}
               </small>
               <b
-                className={`${HEAD} mt-1 block font-black leading-tight ${
-                  k.small ? "text-xl" : "text-[26px]"
-                } ${k.accent ? "text-[#FBBF24]" : "text-[#22D3EE]"}`}
+                className={`${HEAD} mt-1 block font-black leading-tight ${k.small ? "text-xl" : "text-[26px]"} ${k.accent ? "text-[#FBBF24]" : "text-[#22D3EE]"}`}
               >
                 {k.value}
               </b>
@@ -961,10 +817,14 @@ export default function Dashboard() {
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
         {/* Vehicles */}
         <section className={`${card} px-7 pb-7 pt-8`}>
-          <h2 className={`${HEAD} mb-6 text-2xl font-extrabold tracking-tight`}>
-            Your vehicles
-          </h2>
-
+          <div className="mb-6 flex items-center justify-between gap-3">
+            <h2 className={`${HEAD} text-2xl font-extrabold tracking-tight`}>
+              Your vehicles
+            </h2>
+            <button type="button" onClick={goBook} className={primaryBtn}>
+              Book a service
+            </button>
+          </div>
           {vehicles.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-[#35507f] p-8 text-center">
               <p className="text-sm text-[#94A3B8]">
@@ -973,7 +833,7 @@ export default function Dashboard() {
               </p>
               <button
                 type="button"
-                onClick={() => setShowAddVehicle(true)}
+                onClick={() => setModal("vehicle")}
                 className={`${primaryBtn} mt-4`}
               >
                 Add vehicle
@@ -988,7 +848,6 @@ export default function Dashboard() {
                   token={token}
                   onUpdated={replaceVehicle}
                   onRemoved={removeVehicle}
-                  onBookOil={goBook}
                 />
               ))}
             </div>
@@ -1004,7 +863,7 @@ export default function Dashboard() {
               </h2>
               <button
                 type="button"
-                onClick={() => setShowAddReminder(true)}
+                onClick={() => setModal("reminder")}
                 className={ghostBtn}
               >
                 Add reminder
@@ -1032,14 +891,14 @@ export default function Dashboard() {
                           {days < 0 ? "was due" : "due"} {formatDate(r.dueDate)}
                         </p>
                       </div>
-                      <span
-                        className={`font-num shrink-0 rounded-full px-3 py-1 text-[11px] font-extrabold ${badge.style}`}
-                      >
+                      <span className={`${pill} ${badge.style}`}>
                         {badge.text}
                       </span>
                       <button
                         type="button"
-                        onClick={() => completeReminder(r._id)}
+                        onClick={() =>
+                          reminderAction(r._id, "/complete", "PATCH")
+                        }
                         disabled={reminderBusy === r._id}
                         className={ghostBtn}
                       >
@@ -1047,7 +906,7 @@ export default function Dashboard() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => deleteReminder(r._id)}
+                        onClick={() => reminderAction(r._id, "", "DELETE")}
                         disabled={reminderBusy === r._id}
                         aria-label={`Delete reminder ${r.title}`}
                         className="cursor-pointer text-sm font-bold text-[#94A3B8] hover:text-red-400 disabled:opacity-60"
@@ -1065,17 +924,17 @@ export default function Dashboard() {
             {reminders.length > VISIBLE_REMINDERS && (
               <button
                 type="button"
-                onClick={() => setShowAllReminders((v) => !v)}
+                onClick={() => setShowAll((v) => !v)}
                 className="mt-3 cursor-pointer text-xs font-bold text-[#38BDF8] hover:underline"
               >
-                {showAllReminders
+                {showAll
                   ? "Show fewer"
                   : `Show all ${reminders.length} reminders`}
               </button>
             )}
           </section>
 
-          {/* Next appointment */}
+          {/* Next appointment (no Book a service button here) */}
           <section className={`${card} px-6 py-6`}>
             <div className="mb-3 flex items-center justify-between gap-3">
               <h2 className={`${HEAD} text-2xl font-extrabold tracking-tight`}>
@@ -1083,11 +942,7 @@ export default function Dashboard() {
               </h2>
               {nextBooking && (
                 <span
-                  className={`rounded-full px-3 py-1 text-[11px] font-extrabold uppercase tracking-wider ${
-                    nextBooking.status === "confirmed"
-                      ? "bg-sky-400/15 text-[#38BDF8] border border-sky-400/35"
-                      : "bg-amber-500/15 text-amber-300 border border-amber-500/40"
-                  }`}
+                  className={`${pill} uppercase tracking-wider ${nextBooking.status === "confirmed" ? SKY : AMBER}`}
                 >
                   {nextBooking.status}
                 </span>
@@ -1129,40 +984,31 @@ export default function Dashboard() {
               </p>
             )}
 
-            <div className="mt-4 flex flex-wrap gap-2.5">
+            <div className="mt-4">
               <Link
                 to="/Owner/Appointment"
-                className={`${ghostBtn} no-underline`}
+                className={`${ghostBtn} inline-block no-underline`}
               >
                 All appointments
-                {upcomingCount > 1 ? ` (${upcomingCount} upcoming)` : ""}
+                {upcoming.length > 1 ? ` (${upcoming.length} upcoming)` : ""}
               </Link>
-              {!nextBooking && (
-                <button
-                  type="button"
-                  onClick={() => goBook()}
-                  className={primaryBtn}
-                >
-                  Book a service
-                </button>
-              )}
             </div>
           </section>
         </div>
       </div>
 
-      {showAddVehicle && (
+      {modal === "vehicle" && (
         <AddVehicleModal
           token={token}
-          onClose={() => setShowAddVehicle(false)}
+          onClose={() => setModal("")}
           onCreated={addVehicle}
         />
       )}
-      {showAddReminder && (
+      {modal === "reminder" && (
         <AddReminderModal
           token={token}
           vehicles={vehicles}
-          onClose={() => setShowAddReminder(false)}
+          onClose={() => setModal("")}
           onCreated={addReminder}
         />
       )}
