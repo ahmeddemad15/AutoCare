@@ -105,7 +105,7 @@ function IncidentReportsPanel() {
             {filter.label}
           </Button>
         ))}
-        <span className="ml-auto text-xs font-medium text-slate-400 tabular-nums">
+        <span className="ml-auto text-xs font-medium text-[#5C748E] dark:text-slate-400 tabular-nums">
           {loading
             ? "…"
             : total === 0
@@ -115,19 +115,19 @@ function IncidentReportsPanel() {
       </div>
 
       {notice && (
-        <output className="mb-3 block text-sm text-slate-400">
+        <output className="mb-3 block text-sm text-[#5C748E] dark:text-slate-400">
           {notice}
         </output>
       )}
 
       {loading && (
-        <output className="flex items-center gap-2 text-sm text-slate-400">
+        <output className="flex items-center gap-2 text-sm text-[#5C748E] dark:text-slate-400">
           <Spinner size="sm" /> Loading reports…
         </output>
       )}
 
       {!loading && error && (
-        <div className="flex flex-wrap items-center gap-3 text-sm text-red-400" role="alert">
+        <div className="flex flex-wrap items-center gap-3 text-sm text-red-600 dark:text-red-400" role="alert">
           {error}
           <Button size="sm" variant="tertiary" onPress={reload}>
             Retry
@@ -136,11 +136,11 @@ function IncidentReportsPanel() {
       )}
 
       {!loading && !error && reports.length === 0 && (
-        <div className="flex flex-col items-center gap-1 rounded-xl border border-dashed border-[#223457] px-4 py-8 text-center">
-          <p className="text-sm font-semibold text-slate-300">
+        <div className="flex flex-col items-center gap-1 rounded-xl border border-dashed border-[#D7E2F0] dark:border-[#223457] px-4 py-8 text-center">
+          <p className="text-sm font-semibold text-[#1F3A5F] dark:text-slate-300">
             {status === "open" ? "No open reports" : "No complaints"}
           </p>
-          <p className="max-w-[280px] text-xs text-slate-400">
+          <p className="max-w-[280px] text-xs text-[#5C748E] dark:text-slate-400">
             Customer complaints about a service show up here to be resolved.
           </p>
         </div>

@@ -97,11 +97,11 @@ function MaintenanceVolumeChart({ data }) {
         ref={wrapperRef}
       >
         {total === 0 ? (
-          <div className="flex h-full flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-[#223457] px-4 text-center">
-            <p className="text-sm font-semibold text-slate-300">
+          <div className="flex h-full flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-[#D7E2F0] dark:border-[#223457] px-4 text-center">
+            <p className="text-sm font-semibold text-[#1F3A5F] dark:text-slate-300">
               Nothing to chart yet
             </p>
-            <p className="max-w-[300px] text-xs text-slate-400">
+            <p className="max-w-[300px] text-xs text-[#5C748E] dark:text-slate-400">
               This line fills in as service centers mark bookings as completed.
             </p>
           </div>
@@ -128,13 +128,13 @@ function MaintenanceVolumeChart({ data }) {
                     x2={width - PAD.right}
                     y1={yFor(v)}
                     y2={yFor(v)}
-                    className="stroke-slate-400/10"
+                    className="stroke-[#0F2744]/10 dark:stroke-slate-400/10"
                   />
                   <text
                     x={PAD.left - 8}
                     y={yFor(v) + 3.5}
                     textAnchor="end"
-                    className="fill-slate-500 text-[10px] tabular-nums"
+                    className="fill-[#7C93AC] dark:fill-slate-500 text-[10px] tabular-nums"
                   >
                     {v.toLocaleString("en-US")}
                   </text>
@@ -147,7 +147,7 @@ function MaintenanceVolumeChart({ data }) {
                   x={xFor(i)}
                   y={HEIGHT - 6}
                   textAnchor="middle"
-                  className="fill-slate-500 text-[10px]"
+                  className="fill-[#7C93AC] dark:fill-slate-500 text-[10px]"
                 >
                   {d.month}
                 </text>
@@ -156,7 +156,7 @@ function MaintenanceVolumeChart({ data }) {
               <path d={areaPath} fill="url(#paVolumeFill)" />
               <path
                 d={linePath}
-                className="fill-none stroke-sky-400"
+                className="fill-none stroke-[#0B6BCB] dark:stroke-sky-400"
                 strokeWidth="2"
                 strokeLinecap="round"
               />
@@ -166,7 +166,7 @@ function MaintenanceVolumeChart({ data }) {
                   cx={points[i].x}
                   cy={points[i].y}
                   r="3.5"
-                  className="fill-sky-400 stroke-[#10203d]"
+                  className="fill-[#0B6BCB] dark:fill-sky-400 stroke-white dark:stroke-[#10203d]"
                   strokeWidth="2"
                 >
                   <title>{`${d.month}: ${(Number(d.volume) || 0).toLocaleString("en-US")} bookings`}</title>

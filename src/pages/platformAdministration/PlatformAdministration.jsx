@@ -76,10 +76,7 @@ function PlatformAdministration() {
     handleDecision(id, declineCenterRequest, "declined");
 
   return (
-    <main
-      className="dark min-h-screen bg-[#0b1426] pb-16 text-slate-100"
-      data-theme="dark"
-    >
+    <main className="min-h-screen pb-16">
       <div className="mx-auto flex max-w-[1120px] flex-col gap-6 px-4 pt-7 sm:px-6 sm:pt-9">
         <AdminPageHeader
           title="Platform Administration"
@@ -88,7 +85,7 @@ function PlatformAdministration() {
 
         {loading && (
           <p
-            className="flex items-center gap-2 rounded-xl border border-[#223457] bg-[#10203d] px-4 py-6 text-sm text-slate-400"
+            className="flex items-center gap-2 rounded-xl border border-[#D7E2F0] dark:border-[#223457] bg-white dark:bg-[#10203d] px-4 py-6 text-sm text-[#5C748E] dark:text-slate-400"
             role="status"
           >
             <Spinner size="sm" /> Loading platform data…
@@ -97,7 +94,7 @@ function PlatformAdministration() {
 
         {error && (
           <div
-            className="flex flex-wrap items-center gap-3 rounded-xl border border-red-500/30 bg-red-500/5 px-4 py-3 text-sm text-red-300"
+            className="flex flex-wrap items-center gap-3 rounded-xl border border-red-500/30 bg-red-500/5 px-4 py-3 text-sm text-red-700 dark:text-red-300"
             role="alert"
           >
             {error}
@@ -111,7 +108,7 @@ function PlatformAdministration() {
           <>
             {notice && (
               <p
-                className="rounded-xl border border-[#223457] bg-[#10203d] px-4 py-2.5 text-sm text-slate-300"
+                className="rounded-xl border border-[#D7E2F0] dark:border-[#223457] bg-white dark:bg-[#10203d] px-4 py-2.5 text-sm text-[#1F3A5F] dark:text-slate-300"
                 role="status"
               >
                 {notice}

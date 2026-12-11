@@ -16,11 +16,11 @@ function CenterAffiliationRequests({ requests, busyId, onApprove, onDecline }) {
       }
     >
       {requests.length === 0 ? (
-        <div className="flex flex-col items-center gap-1 rounded-xl border border-dashed border-[#223457] px-4 py-8 text-center">
-          <p className="text-sm font-semibold text-slate-300">
+        <div className="flex flex-col items-center gap-1 rounded-xl border border-dashed border-[#D7E2F0] dark:border-[#223457] px-4 py-8 text-center">
+          <p className="text-sm font-semibold text-[#1F3A5F] dark:text-slate-300">
             No requests waiting
           </p>
-          <p className="max-w-[280px] text-xs text-slate-400">
+          <p className="max-w-[280px] text-xs text-[#5C748E] dark:text-slate-400">
             New workshop applications land here for approval.
           </p>
         </div>
