@@ -18,6 +18,11 @@ function StatusPill({ status }) {
 // One incident report row. No state: IncidentReportsPanel owns it.
 // Props: report, busy, resolving, note, onStartResolve(id), onCancelResolve(),
 // onNoteChange(value), onConfirmResolve(id).
+//
+// Layout: the header line carries the service name, the category and the tools
+// (status pill + Resolve). The complaint text is its own full-width block below
+// them, so a long Arabic reason always wraps inside the card instead of sliding
+// under the badge and the button.
 function ReportItem({
   report,
   busy,
@@ -30,20 +35,14 @@ function ReportItem({
 }) {
   return (
     <li className="rounded-xl border border-[#223457]/70 bg-[#14274a] px-3.5 py-3 transition-colors hover:border-[#2d4470]">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="flex flex-wrap items-center gap-2 text-sm font-bold">
-            <span dir="auto">{report.serviceName}</span>
-            <span className="rounded-full border border-[#223457] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-300">
-              {report.serviceCategory || "service"}
-            </span>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <p className="min-w-0 break-words text-sm font-bold" dir="auto">
+            {report.serviceName}
           </p>
-          <p className="mt-1 text-xs leading-relaxed text-slate-300" dir="auto">
-            {report.reason}
-          </p>
-          <p className="mt-1.5 text-xs text-slate-500">
-            {report.reportedBy} · {formatDateTime(report.createdAt)}
-          </p>
+          <span className="shrink-0 rounded-full border border-[#223457] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-300">
+            {report.serviceCategory || "service"}
+          </span>
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
@@ -55,6 +54,17 @@ function ReportItem({
           )}
         </div>
       </div>
+
+      <p
+        className="mt-2 w-full whitespace-pre-wrap break-words text-xs leading-relaxed text-slate-300"
+        dir="auto"
+      >
+        {report.reason}
+      </p>
+
+      <p className="mt-1.5 text-xs text-slate-500">
+        {report.reportedBy} · {formatDateTime(report.createdAt)}
+      </p>
 
       {report.status === "resolved" && (
         <p className="mt-2 rounded-lg border border-emerald-500/20 bg-emerald-500/5 px-3 py-2 text-xs text-emerald-200" dir="auto">
