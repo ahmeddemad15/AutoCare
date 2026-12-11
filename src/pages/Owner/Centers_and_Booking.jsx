@@ -1,6 +1,28 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { useAuth } from "../../context/Authentication/useAuth";
+import {
+  CentersGrid,
+  CentersToolbar,
+  DAY_NAMES,
+  GREEN,
+  RED,
+  ReviewsPanel,
+  SKY,
+  buildCards,
+  daysLabel,
+  fmtHour,
+  fmtMin,
+  ghostBtn,
+  openState,
+  pad,
+  panel,
+  panelTitle,
+  parseHM,
+  pill,
+  primaryBtn,
+  useCardFilters,
+} from "./Car_Card";
 
 /* Backend routes used here:
    GET  /centers?search=       approved centers
@@ -59,25 +81,12 @@ async function request(path, { method = "GET", token, body } = {}) {
   return data;
 }
 
-/* ---------- styles ---------- */
-const filterBase =
-  "w-full h-[62px] rounded-2xl border border-[#243c63] bg-[#0F172A] px-5 text-[15px] font-semibold text-[#F0F9FF] outline-none transition [color-scheme:dark] placeholder:font-normal placeholder:text-[#94A3B8] hover:border-[#35507f] focus:border-[#38BDF8]";
-const filterSelect = `${filterBase} cb-select cursor-pointer appearance-none pe-12`;
+/* ---------- form styles (the card / panel look is imported from Car_Card) ---------- */
 const label = "mb-1.5 block text-xs font-bold text-[#94A3B8]";
 const input =
   "w-full bg-[#0F172A] border border-[#243c63] focus:outline-none focus:border-[#38BDF8] text-[#F0F9FF] rounded-xl px-3.5 py-2.5 text-sm font-semibold [color-scheme:dark]";
 const select = `${input} cb-select cursor-pointer appearance-none pe-10`;
-const panel = "rounded-2xl border border-[#243c63] bg-[#0F172A]/40 p-4 md:p-5";
-const panelTitle = "mb-3 text-base font-extrabold text-[#F0F9FF]";
 const errorText = "mt-1.5 text-xs font-bold text-red-400";
-const ghostBtn =
-  "cursor-pointer rounded-xl border border-[#243c63] bg-[#1e2f4d] px-4 py-2.5 text-sm font-bold text-[#94A3B8] transition hover:text-white disabled:cursor-not-allowed disabled:opacity-60";
-const primaryBtn =
-  "cursor-pointer rounded-xl bg-gradient-to-r from-[#38BDF8] to-[#1D4ED8] px-5 py-2.5 text-sm font-extrabold text-white shadow-lg shadow-blue-700/30 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60";
-const pill = "rounded-full border px-3 py-1 text-xs font-extrabold";
-const GREEN = "border-emerald-400/40 bg-emerald-400/10 text-emerald-300";
-const RED = "border-red-400/40 bg-red-400/10 text-red-300";
-const SKY = "border-sky-400/40 bg-sky-400/10 text-[#7dd3fc]";
 const choice = (active) =>
   `cursor-pointer rounded-xl border transition disabled:cursor-not-allowed disabled:opacity-40 ${
     active
@@ -85,18 +94,10 @@ const choice = (active) =>
       : "border-[#243c63] bg-[#142037] text-[#F0F9FF] enabled:hover:border-[#38BDF8]"
   }`;
 
-const SORTS = [
-  ["rating", "Top rated"],
-  ["reviews", "Most reviewed"],
-  ["newest", "Newest"],
-  ["name", "Name (A-Z)"],
-];
-const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const PHONE_PATTERN = /^01[0125]\d{8}$/; // same rule as the register form
 const OIL_RECOMMEND_KM = 3000; // recommend an oil service when this close
 
 /* ---------- helpers ---------- */
-const pad = (n) => String(n).padStart(2, "0");
 const money = (n) => `${Number(n || 0).toLocaleString("en-US")} EGP`;
 const isNumber = (v) => String(v).trim() !== "" && Number.isFinite(Number(v));
 const toISO = (d) =>
@@ -106,17 +107,6 @@ const at = (iso, minutes) => {
   return new Date(y, m - 1, d, 0, minutes).getTime();
 };
 
-// "09:00" -> 540, or null when it can't be read
-function parseHM(value) {
-  const m = /^(\d{1,2}):(\d{2})/.exec(String(value ?? "").trim());
-  if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return null;
-  return Number(m[1]) * 60 + Number(m[2]);
-}
-// 540 -> "09:00 AM"
-const fmtMin = (t) =>
-  `${pad(Math.floor(t / 60) % 12 || 12)}:${pad(t % 60)} ${t >= 720 ? "PM" : "AM"}`;
-const fmtHour = (v) =>
-  parseHM(v) === null ? String(v ?? "") : fmtMin(parseHM(v));
 const fmtDay = (ms) =>
   new Date(ms).toLocaleDateString("en-US", {
     weekday: "short",
@@ -150,144 +140,6 @@ function buildDays(count) {
       isToday: i === 0,
     };
   });
-}
-
-// ["Mon",...,"Sat"] -> "Mon to Sat"
-function daysLabel(days = []) {
-  if (days.length === 7) return "Daily";
-  const idx = DAY_NAMES.map((d, i) => (days.includes(d) ? i : -1)).filter(
-    (i) => i >= 0,
-  );
-  const run = idx.length > 2 && idx[idx.length - 1] - idx[0] === idx.length - 1;
-  return run
-    ? `${DAY_NAMES[idx[0]]} to ${DAY_NAMES[idx[idx.length - 1]]}`
-    : days.join(", ");
-}
-
-function openState(branch) {
-  const now = new Date();
-  const mins = now.getHours() * 60 + now.getMinutes();
-  const open = parseHM(branch.open);
-  const close = parseHM(branch.close);
-  const ok =
-    (branch.days || []).includes(DAY_NAMES[now.getDay()]) &&
-    open !== null &&
-    close !== null &&
-    mins >= open &&
-    mins < close;
-  return {
-    ok,
-    text: ok ? "Open now" : `Closed, opens ${fmtHour(branch.open)}`,
-  };
-}
-
-function summarize(reviews) {
-  if (!reviews.length) return { rating: null, count: 0 };
-  const total = reviews.reduce((sum, r) => sum + (Number(r.rating) || 0), 0);
-  return { rating: total / reviews.length, count: reviews.length };
-}
-
-function Stars({ value, size = "text-base" }) {
-  const filled = Math.round(value);
-  return (
-    <span
-      className={`${size} tracking-tight text-yellow-400`}
-      aria-hidden="true"
-    >
-      {"★".repeat(filled)}
-      <span className="text-[#35507f]">{"★".repeat(5 - filled)}</span>
-    </span>
-  );
-}
-
-/* =========================================================
-   Reviews of one center
-   ========================================================= */
-function ReviewsPanel({ reviews }) {
-  const [showAll, setShowAll] = useState(false);
-  const { rating, count } = summarize(reviews);
-
-  return (
-    <section className={panel}>
-      <h4 className={panelTitle}>What drivers say about this center</h4>
-      {count === 0 ? (
-        <p className="text-sm text-[#94A3B8]">
-          No reviews yet. Be the first to review after your visit.
-        </p>
-      ) : (
-        <>
-          <div className="mb-4 flex flex-wrap items-center gap-6">
-            <div>
-              <p className="font-num text-4xl font-black">
-                {rating.toFixed(1)}
-              </p>
-              <Stars value={rating} />
-              <p className="mt-0.5 text-xs text-[#94A3B8]">
-                {count} {count === 1 ? "review" : "reviews"}
-              </p>
-            </div>
-            <div className="min-w-[180px] flex-1 space-y-1">
-              {[5, 4, 3, 2, 1].map((stars) => {
-                const total = reviews.filter(
-                  (r) => Math.round(r.rating) === stars,
-                ).length;
-                return (
-                  <div
-                    key={stars}
-                    className="flex items-center gap-2 text-xs text-[#94A3B8]"
-                  >
-                    <span className="w-10 shrink-0">{stars} stars</span>
-                    <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#243c63]">
-                      <div
-                        className="h-full rounded-full bg-yellow-400"
-                        style={{ width: `${(total / count) * 100}%` }}
-                      />
-                    </div>
-                    <span className="font-num w-6 shrink-0 text-right">
-                      {total}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          <div
-            className={`grid gap-3 sm:grid-cols-2 ${showAll ? "max-h-72 overflow-y-auto pe-1" : ""}`}
-          >
-            {(showAll ? reviews : reviews.slice(0, 2)).map((r) => (
-              <div
-                key={r._id}
-                className="rounded-xl border border-[#243c63] bg-[#142037] p-3"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-bold">
-                    {r.user?.name || "Driver"}
-                  </span>
-                  <Stars value={r.rating} size="text-sm" />
-                </div>
-                {r.comment && (
-                  <p className="mt-1.5 text-xs leading-relaxed text-[#94A3B8]">
-                    {r.comment}
-                  </p>
-                )}
-              </div>
-            ))}
-          </div>
-
-          {count > 2 && (
-            <button
-              type="button"
-              onClick={() => setShowAll((v) => !v)}
-              className={`${ghostBtn} mt-3 !py-2 text-xs`}
-            >
-              {showAll ? "Show fewer" : `See all ${count} reviews`}
-            </button>
-          )}
-        </>
-      )}
-    </section>
-  );
 }
 
 /* =========================================================
@@ -1135,68 +987,6 @@ function BookingModal({
 }
 
 /* =========================================================
-   One branch card
-   ========================================================= */
-function BranchCard({ card, services, onReviews, onBook }) {
-  const { center, branch, rating, count, status } = card;
-  return (
-    <article className="flex flex-col rounded-3xl border border-[#243c63] bg-[#142037] p-6 transition hover:-translate-y-1 hover:border-[#38BDF8]">
-      <div className="mb-4 flex items-center justify-between gap-3">
-        <span className={`${pill} ${status.ok ? GREEN : RED}`}>
-          {status.text}
-        </span>
-        <span className="text-sm font-extrabold text-yellow-400">
-          {rating === null ? (
-            "No reviews yet"
-          ) : (
-            <>
-              {rating.toFixed(1)} stars{" "}
-              <span className="font-num font-semibold text-[#94A3B8]">
-                ({count})
-              </span>
-            </>
-          )}
-        </span>
-      </div>
-
-      <h3 className="text-xl font-black leading-snug">{center.name}</h3>
-      <p className="mt-2 text-sm leading-relaxed text-[#94A3B8]">
-        {branch.name} branch. {daysLabel(branch.days)}, {fmtHour(branch.open)}{" "}
-        to {fmtHour(branch.close)}.
-      </p>
-      <p className="mt-2 text-sm text-[#94A3B8]">
-        {branch.address}. {branch.bays} bays.
-      </p>
-
-      <div className="mt-3 flex flex-wrap gap-2">
-        {services.slice(0, 3).map((s) => (
-          <span key={s._id} className={`${pill} ${SKY}`}>
-            {s.name} {Number(s.price)}
-          </span>
-        ))}
-      </div>
-
-      <div className="mt-auto flex gap-3 pt-5">
-        <button
-          type="button"
-          onClick={() => onReviews(center._id)}
-          className={ghostBtn}
-        >
-          Reviews
-        </button>
-        <button
-          type="button"
-          onClick={() => onBook(card)}
-          className={`${primaryBtn} flex-1`}
-        >
-          Book now
-        </button>
-      </div>
-    </article>
-  );
-}
-
-/* =========================================================
    Page
    ========================================================= */
 const Centers_Booking = () => {
@@ -1205,10 +995,6 @@ const Centers_Booking = () => {
 
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
-  const [sortBy, setSortBy] = useState("rating");
-  const [region, setRegion] = useState("all");
-  const [openNow, setOpenNow] = useState(false);
-  const [topRated, setTopRated] = useState(false);
 
   const [vehicles, setVehicles] = useState([]);
   const [services, setServices] = useState([]);
@@ -1216,7 +1002,6 @@ const Centers_Booking = () => {
     location.state?.vehicleId || "",
   );
   const [result, setResult] = useState({ key: null, centers: [], error: "" });
-  const [reviewId, setReviewId] = useState("");
   const [selected, setSelected] = useState(null);
   const [banner, setBanner] = useState(null); // { text, ref }
 
@@ -1283,34 +1068,9 @@ const Centers_Booking = () => {
     };
   }, [query, token]);
 
-  /* ---------- cards: one per branch ---------- */
-  const cards = result.centers.flatMap((c) =>
-    c.branches.map((b) => ({
-      center: c,
-      branch: b,
-      status: openState(b),
-      ...summarize(c.reviews),
-    })),
-  );
-  const regions = [...new Set(cards.map((c) => c.branch.name))];
-
-  const shown = cards
-    .filter(
-      (c) =>
-        (region === "all" || c.branch.name === region) &&
-        (!openNow || c.status.ok) &&
-        (!topRated || (c.rating ?? 0) >= 4.5),
-    )
-    .sort((a, b) => {
-      if (sortBy === "name") return a.center.name.localeCompare(b.center.name);
-      if (sortBy === "reviews") return b.count - a.count;
-      if (sortBy === "newest")
-        return new Date(b.center.createdAt) - new Date(a.center.createdAt);
-      return (b.rating ?? -1) - (a.rating ?? -1);
-    });
-
-  const focus =
-    shown.find((c) => c.center._id === reviewId)?.center || shown[0]?.center;
+  /* ---------- cards: filtering and sorting live in Car_Card.jsx ---------- */
+  const cards = buildCards(result.centers);
+  const filters = useCardFilters(cards);
 
   const handleBooked = (booking, center) => {
     setSelected(null);
@@ -1323,81 +1083,6 @@ const Centers_Booking = () => {
     });
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
-
-  function renderCards() {
-    if (loading) {
-      return (
-        <div className="rounded-3xl border border-[#243c63] bg-[#142037] py-16 text-center text-sm font-semibold text-[#94A3B8]">
-          Loading service centers...
-        </div>
-      );
-    }
-    if (result.error) {
-      return (
-        <div className="rounded-3xl border border-red-500/40 bg-red-500/10 py-12 text-center text-red-300">
-          <p className="text-lg font-bold">Could not load the centers</p>
-          <p className="mt-1 text-sm">{result.error}</p>
-        </div>
-      );
-    }
-    if (shown.length === 0) {
-      return (
-        <div className="rounded-3xl border border-[#243c63] bg-[#142037] py-16 text-center text-[#94A3B8]">
-          <p className="text-lg font-bold text-[#F0F9FF]">No branches found</p>
-          <p className="mt-1 text-sm">Try a different search or filter.</p>
-        </div>
-      );
-    }
-    return (
-      <>
-        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {shown.map((card) => (
-            <BranchCard
-              key={card.branch._id}
-              card={card}
-              services={services}
-              onReviews={setReviewId}
-              onBook={setSelected}
-            />
-          ))}
-        </div>
-
-        {focus && (
-          <section className="mt-8 rounded-3xl border border-[#243c63] bg-[#142037] p-6">
-            <h2 className="mb-4 text-xl font-black">
-              Reviews for {focus.name}
-            </h2>
-            {focus.reviews.length === 0 ? (
-              <p className="text-sm text-[#94A3B8]">No reviews yet.</p>
-            ) : (
-              <div className="grid gap-5 md:grid-cols-3">
-                {focus.reviews.slice(0, 3).map((r) => (
-                  <div key={r._id}>
-                    <p className="text-sm font-bold">
-                      {r.user?.name || "Driver"}{" "}
-                      <span className="text-yellow-400">
-                        {Math.round(r.rating)} stars
-                      </span>
-                    </p>
-                    {r.comment && (
-                      <p className="mt-1 text-sm text-[#94A3B8]">{r.comment}</p>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
-        )}
-      </>
-    );
-  }
-
-  const chip = (active) =>
-    `cursor-pointer rounded-2xl border px-5 py-3 text-sm font-bold transition ${
-      active
-        ? "border-[#7dd3fc] bg-gradient-to-r from-[#38BDF8] to-[#1D4ED8] text-white"
-        : "border-[#243c63] bg-[#0F172A] text-[#F0F9FF] hover:border-[#38BDF8]"
-    }`;
 
   return (
     <div className="cb-root min-h-screen bg-[#0F172A] px-4 py-10 text-[#F0F9FF] md:px-8">
@@ -1434,87 +1119,23 @@ const Centers_Booking = () => {
           Pick a branch that is open when you are free, then send your request.
         </p>
 
-        {/* filter bar */}
-        <div className="mb-8 space-y-4 rounded-3xl border border-[#243c63] bg-[#142037] p-4 md:p-5">
-          <div className="grid gap-4 md:grid-cols-[1fr_220px_260px]">
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search by center, branch or service"
-              aria-label="Search"
-              className={filterBase}
-            />
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value)}
-              aria-label="Sort by"
-              className={filterSelect}
-            >
-              {SORTS.map(([value, text]) => (
-                <option key={value} value={value}>
-                  {text}
-                </option>
-              ))}
-            </select>
-            <select
-              value={vehicleId}
-              onChange={(e) => setPickedVehicle(e.target.value)}
-              aria-label="Booking for"
-              className={filterSelect}
-            >
-              {vehicles.length === 0 && (
-                <option value="">Booking for: no vehicle yet</option>
-              )}
-              {vehicles.map((v) => (
-                <option key={v._id} value={v._id}>
-                  Booking for: {v.name}
-                </option>
-              ))}
-            </select>
-          </div>
+        <CentersToolbar
+          search={search}
+          onSearch={setSearch}
+          filters={filters}
+          vehicles={vehicles}
+          vehicleId={vehicleId}
+          onVehicle={setPickedVehicle}
+          total={cards.length}
+        />
 
-          <div className="flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              onClick={() => setRegion("all")}
-              className={chip(region === "all")}
-            >
-              All regions
-            </button>
-            {regions.map((r) => (
-              <button
-                key={r}
-                type="button"
-                onClick={() => setRegion(r)}
-                className={chip(region === r)}
-              >
-                {r}
-              </button>
-            ))}
-            <button
-              type="button"
-              onClick={() => setOpenNow((v) => !v)}
-              aria-pressed={openNow}
-              className={chip(openNow)}
-            >
-              Open now
-            </button>
-            <button
-              type="button"
-              onClick={() => setTopRated((v) => !v)}
-              aria-pressed={topRated}
-              className={chip(topRated)}
-            >
-              4.5 stars and up
-            </button>
-            <span className="ms-auto text-sm text-[#94A3B8]">
-              {shown.length} of {cards.length} branches
-            </span>
-          </div>
-        </div>
-
-        {/* cards */}
-        {renderCards()}
+        <CentersGrid
+          loading={loading}
+          error={result.error}
+          cards={filters.shown}
+          services={services}
+          onBook={setSelected}
+        />
 
         {selected && (
           <BookingModal
