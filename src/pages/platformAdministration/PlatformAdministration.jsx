@@ -77,10 +77,10 @@ function PlatformAdministration() {
 
   return (
     <main
-      className="dark min-h-screen bg-[#0b1426] px-4 pb-14 pt-10 text-slate-100"
+      className="dark min-h-screen bg-[#0b1426] pb-16 text-slate-100"
       data-theme="dark"
     >
-      <div className="mx-auto grid max-w-[1080px] gap-5">
+      <div className="mx-auto flex max-w-[1120px] flex-col gap-6 px-4 pt-7 sm:px-6 sm:pt-9">
         <AdminPageHeader
           title="Platform Administration"
           subtitle="Network volume, dispute resolution, and workshop onboarding oversight."
@@ -88,15 +88,16 @@ function PlatformAdministration() {
 
         {loading && (
           <p
-            className="flex items-center gap-2 text-sm text-slate-400"
+            className="flex items-center gap-2 rounded-xl border border-[#223457] bg-[#10203d] px-4 py-6 text-sm text-slate-400"
             role="status"
           >
-            <Spinner size="sm" /> Loading…
+            <Spinner size="sm" /> Loading platform data…
           </p>
         )}
+
         {error && (
           <div
-            className="flex flex-wrap items-center gap-3 text-sm text-red-400"
+            className="flex flex-wrap items-center gap-3 rounded-xl border border-red-500/30 bg-red-500/5 px-4 py-3 text-sm text-red-300"
             role="alert"
           >
             {error}
@@ -109,13 +110,28 @@ function PlatformAdministration() {
         {dashboard && (
           <>
             {notice && (
-              <p className="text-sm text-slate-400" role="status">
+              <p
+                className="rounded-xl border border-[#223457] bg-[#10203d] px-4 py-2.5 text-sm text-slate-300"
+                role="status"
+              >
                 {notice}
               </p>
             )}
-            <AdminStatsGrid stats={dashboard.stats} />
-            <MaintenanceVolumeChart data={dashboard.monthlyVolume} />
-            <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+
+            <section
+              id="overview"
+              className="grid scroll-mt-28 gap-5"
+              aria-label="Overview"
+            >
+              <AdminStatsGrid stats={dashboard.stats} />
+              <MaintenanceVolumeChart data={dashboard.monthlyVolume} />
+            </section>
+
+            <section
+              id="reports"
+              className="grid scroll-mt-28 items-start gap-5 lg:grid-cols-2"
+              aria-label="Reports and onboarding requests"
+            >
               <IncidentReportsPanel />
               <CenterAffiliationRequests
                 requests={dashboard.affiliationRequests}
@@ -123,8 +139,11 @@ function PlatformAdministration() {
                 onApprove={handleApprove}
                 onDecline={handleDecline}
               />
-            </div>
-            <ServicesPanel />
+            </section>
+
+            <section id="catalog" className="scroll-mt-28" aria-label="Catalog">
+              <ServicesPanel />
+            </section>
           </>
         )}
       </div>

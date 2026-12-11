@@ -7,9 +7,9 @@ import AdminPanel from "./AdminPanel";
 // The Y scale is computed from the data, so a real month of 3 bookings and a
 // month of 900 both read correctly, and an empty month list shows a placeholder
 // instead of made-up numbers.
-const HEIGHT = 260; // keep in sync with the h-[260px] wrapper (220 on phones)
-const PAD = { top: 14, right: 18, bottom: 28, left: 46 };
-const Y_TARGET_TICKS = 5;
+const HEIGHT = 220; // keep in sync with the h-[220px] wrapper (180 on phones)
+const PAD = { top: 12, right: 12, bottom: 26, left: 34 };
+const Y_TARGET_TICKS = 4;
 
 // Rounds the axis top up to a readable whole-number step (1, 2, 5 × a power of
 // ten). Booking counts are integers, so the step is never below 1.
@@ -51,9 +51,10 @@ function MaintenanceVolumeChart({ data }) {
 
   useEffect(() => {
     const element = wrapperRef.current;
-    const observer = new ResizeObserver(([entry]) =>
-      setWidth(entry.contentRect.width),
-    );
+    if (!element) return undefined;
+    const observer = new ResizeObserver(() => {
+      setWidth(element.clientWidth);
+    });
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
@@ -68,7 +69,10 @@ function MaintenanceVolumeChart({ data }) {
     (series.length <= 1 ? innerW / 2 : (i / (series.length - 1)) * innerW);
   const yFor = (v) => PAD.top + innerH - (v / yMax) * innerH;
 
-  const points = series.map((d, i) => ({ x: xFor(i), y: yFor(Number(d.volume) || 0) }));
+  const points = series.map((d, i) => ({
+    x: xFor(i),
+    y: yFor(Number(d.volume) || 0),
+  }));
   const baseY = PAD.top + innerH;
   const linePath = points.length ? smoothPath(points, PAD.top, baseY) : "";
   const areaPath = points.length
@@ -77,35 +81,46 @@ function MaintenanceVolumeChart({ data }) {
   const ticks = [];
   for (let v = 0; v <= yMax + yStep / 2; v += yStep) ticks.push(Math.round(v));
 
+  const subtitle =
+    total === 0
+      ? "No completed bookings yet"
+      : `${total.toLocaleString("en-US")} completed in the last 6 months`;
+
   return (
     <AdminPanel
       title="Monthly Maintenance Volume"
-      icon={<ChartLine width={18} height={18} />}
+      icon={<ChartLine width={16} height={16} />}
+      subtitle={subtitle}
     >
-      <div className="h-[260px] w-full max-[480px]:h-[220px]" ref={wrapperRef}>
+      <div
+        className="h-[220px] w-full overflow-hidden max-[480px]:h-[180px]"
+        ref={wrapperRef}
+      >
         {total === 0 ? (
-          <div className="flex h-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-[#223457] px-4 text-center">
+          <div className="flex h-full flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-[#223457] px-4 text-center">
             <p className="text-sm font-semibold text-slate-300">
-              No completed bookings yet
+              Nothing to chart yet
             </p>
-            <p className="max-w-[320px] text-xs text-slate-400">
-              This chart fills in as service centers mark bookings as completed.
+            <p className="max-w-[300px] text-xs text-slate-400">
+              This line fills in as service centers mark bookings as completed.
             </p>
           </div>
         ) : (
           width > 0 && (
             <svg
-              width={width}
-              height={HEIGHT}
+              viewBox={`0 0 ${width} ${HEIGHT}`}
+              preserveAspectRatio="xMidYMid meet"
+              className="h-full w-full"
               role="img"
               aria-label="Line chart of monthly maintenance volume"
             >
               <defs>
                 <linearGradient id="paVolumeFill" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.3" />
+                  <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.28" />
                   <stop offset="100%" stopColor="#38bdf8" stopOpacity="0.02" />
                 </linearGradient>
               </defs>
+
               {ticks.map((v) => (
                 <g key={v}>
                   <line
@@ -113,50 +128,46 @@ function MaintenanceVolumeChart({ data }) {
                     x2={width - PAD.right}
                     y1={yFor(v)}
                     y2={yFor(v)}
-                    className="stroke-slate-400/15"
+                    className="stroke-slate-400/10"
                   />
                   <text
                     x={PAD.left - 8}
-                    y={yFor(v) + 4}
+                    y={yFor(v) + 3.5}
                     textAnchor="end"
-                    className="fill-slate-400 text-[11px]"
+                    className="fill-slate-500 text-[10px] tabular-nums"
                   >
                     {v.toLocaleString("en-US")}
                   </text>
                 </g>
               ))}
+
               {series.map((d, i) => (
-                <g key={d.key ?? d.month}>
-                  <line
-                    x1={xFor(i)}
-                    x2={xFor(i)}
-                    y1={PAD.top}
-                    y2={baseY}
-                    className="stroke-slate-400/15"
-                  />
-                  <text
-                    x={xFor(i)}
-                    y={HEIGHT - 8}
-                    textAnchor="middle"
-                    className="fill-slate-400 text-[11px]"
-                  >
-                    {d.month}
-                  </text>
-                </g>
+                <text
+                  key={d.key ?? d.month}
+                  x={xFor(i)}
+                  y={HEIGHT - 6}
+                  textAnchor="middle"
+                  className="fill-slate-500 text-[10px]"
+                >
+                  {d.month}
+                </text>
               ))}
+
               <path d={areaPath} fill="url(#paVolumeFill)" />
               <path
                 d={linePath}
                 className="fill-none stroke-sky-400"
                 strokeWidth="2"
+                strokeLinecap="round"
               />
               {series.map((d, i) => (
                 <circle
                   key={d.key ?? d.month}
                   cx={points[i].x}
                   cy={points[i].y}
-                  r="4"
-                  className="fill-sky-400"
+                  r="3.5"
+                  className="fill-sky-400 stroke-[#10203d]"
+                  strokeWidth="2"
                 >
                   <title>{`${d.month}: ${(Number(d.volume) || 0).toLocaleString("en-US")} bookings`}</title>
                 </circle>

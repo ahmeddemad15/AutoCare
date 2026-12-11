@@ -4,13 +4,20 @@ import { Card } from "@heroui/react";
 function AdminStatCard({ icon, label, value }) {
   return (
     <Card className="rounded-2xl border border-[#223457] bg-[#10203d] p-4 text-slate-100 shadow-none">
-      <div className="flex items-center gap-4">
-        <span className="grid size-10 shrink-0 place-items-center rounded-xl border border-[#223457] bg-[#0f2a4a] text-sky-400">
+      <div className="flex items-center gap-3">
+        <span
+          className="grid size-9 shrink-0 place-items-center rounded-xl bg-sky-400/10 text-sky-400"
+          aria-hidden="true"
+        >
           {icon}
         </span>
         <div className="min-w-0">
-          <p className="mb-1 text-xs font-semibold text-slate-400">{label}</p>
-          <p className="text-xl font-bold">{value.toLocaleString("en-US")}</p>
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+            {label}
+          </p>
+          <p className="mt-0.5 text-2xl leading-none font-bold tabular-nums">
+            {value.toLocaleString("en-US")}
+          </p>
         </div>
       </div>
     </Card>

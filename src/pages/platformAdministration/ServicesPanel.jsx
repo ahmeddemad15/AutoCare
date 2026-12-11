@@ -147,9 +147,9 @@ function ServicesPanel() {
   };
 
   return (
-    <AdminPanel title="Service Catalog" icon={<Wrench width={18} height={18} />}>
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <form onSubmit={handleSearch} className="flex min-w-0 flex-1 items-center gap-2">
+    <AdminPanel title="Service Catalog" icon={<Wrench width={16} height={16} />}>
+      <div className="mb-4 grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+        <form onSubmit={handleSearch} className="flex min-w-0 items-center gap-2">
           <label htmlFor="service-search" className="sr-only">
             Search services
           </label>
@@ -161,11 +161,11 @@ function ServicesPanel() {
             placeholder="Search by name, description or category"
             className="min-w-0 flex-1 rounded-lg border border-[#223457] bg-[#0b1426] px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-sky-400"
           />
-          <Button size="sm" variant="tertiary" type="submit">
+          <Button size="sm" variant="tertiary" type="submit" className="shrink-0">
             <Magnifier width={14} height={14} aria-hidden="true" /> Search
           </Button>
         </form>
-        <Button size="sm" variant="primary" onPress={openCreate}>
+        <Button size="sm" variant="primary" onPress={openCreate} className="w-full justify-center sm:w-auto">
           <Plus width={14} height={14} aria-hidden="true" /> Add service
         </Button>
       </div>
@@ -192,9 +192,21 @@ function ServicesPanel() {
       )}
 
       {!loading && !error && services.length === 0 && (
-        <p className="mt-2 text-sm text-slate-400">
-          {query ? `No services match “${query}”.` : "No services yet. Add the first one."}
-        </p>
+        <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-[#223457] px-4 py-8 text-center">
+          <p className="text-sm font-semibold text-slate-300">
+            {query ? `No services match “${query}”` : "No services yet"}
+          </p>
+          <p className="max-w-[320px] text-xs text-slate-400">
+            {query
+              ? "Try a shorter word, or clear the search to see the whole catalog."
+              : "Services you add here appear in the public catalog for customers to book."}
+          </p>
+          {!query && (
+            <Button size="sm" variant="primary" onPress={openCreate} className="mt-1">
+              <Plus width={14} height={14} aria-hidden="true" /> Add the first service
+            </Button>
+          )}
+        </div>
       )}
 
       {!loading && !error && services.length > 0 && (
@@ -213,7 +225,7 @@ function ServicesPanel() {
               />
             ))}
           </ul>
-          <p className="mt-3 text-xs text-slate-500">
+          <p className="mt-3 text-xs text-slate-500 tabular-nums">
             Showing {services.length} of {total} services.
           </p>
         </>
