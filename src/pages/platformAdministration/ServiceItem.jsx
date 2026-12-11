@@ -18,32 +18,34 @@ function StatusPill({ isActive }) {
 
 function ServiceItem({ service, busy, confirming, onEdit, onToggle, onDelete, onCancelDelete }) {
   return (
-    <li className="rounded-xl bg-[#14274a] px-4 py-3">
-      <div className="flex flex-wrap items-start gap-3">
+    <li className="rounded-xl border border-[#223457]/70 bg-[#14274a] px-3.5 py-3 transition-colors hover:border-[#2d4470]">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         {service.image ? (
           <img
             src={service.image}
             alt=""
-            className="size-14 shrink-0 rounded-lg border border-[#223457] object-cover"
+            className="size-12 shrink-0 rounded-lg border border-[#223457] object-cover sm:size-14"
           />
         ) : (
-          <span className="grid size-14 shrink-0 place-items-center rounded-lg border border-[#223457] bg-[#0f2a4a] text-sky-400">
+          <span className="grid size-12 shrink-0 place-items-center rounded-lg border border-[#223457] bg-[#0f2a4a] text-sky-400 sm:size-14">
             <Wrench width={18} height={18} aria-hidden="true" />
           </span>
         )}
 
         <div className="min-w-0 flex-1">
-          <p className="mb-1 flex flex-wrap items-center gap-2 text-sm font-bold">
-            <span dir="auto">{service.name}</span>
-            <span className="rounded-full border border-[#223457] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-300">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-bold" dir="auto">
+              {service.name}
+            </span>
+            <span className="rounded-full border border-[#223457] px-2 py-0.5 text-[10px] font-semibold tracking-wider text-slate-300 uppercase">
               {service.category}
             </span>
             <StatusPill isActive={service.isActive} />
-          </p>
-          <p className="text-xs leading-relaxed text-slate-400" dir="auto">
+          </div>
+          <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-slate-400" dir="auto">
             {service.description}
           </p>
-          <p className="mt-1 text-sm font-semibold text-sky-300">
+          <p className="mt-1 text-sm font-semibold text-sky-300 tabular-nums">
             {service.price.toLocaleString("en-US")} EGP
           </p>
         </div>

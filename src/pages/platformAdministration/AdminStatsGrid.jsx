@@ -14,12 +14,12 @@ function AdminStatsGrid({ stats }) {
   return (
     <section
       aria-label="Platform statistics"
-      className="grid gap-4 grid-cols-1 min-[480px]:grid-cols-2 lg:grid-cols-4"
+      className="grid grid-cols-2 gap-3 lg:grid-cols-4"
     >
       {CARD_CONFIG.map(({ key, label, Icon }) => (
         <AdminStatCard
           key={key}
-          icon={<Icon width={20} height={20} />}
+          icon={<Icon width={18} height={18} />}
           label={label}
           value={stats[key]}
         />

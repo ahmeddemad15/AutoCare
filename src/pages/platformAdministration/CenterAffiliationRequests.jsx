@@ -8,12 +8,24 @@ function CenterAffiliationRequests({ requests, busyId, onApprove, onDecline }) {
   return (
     <AdminPanel
       title="Center Affiliation Requests"
-      icon={<FileText width={18} height={18} />}
+      icon={<FileText width={16} height={16} />}
+      subtitle={
+        requests.length > 0
+          ? `${requests.length} waiting for review`
+          : undefined
+      }
     >
       {requests.length === 0 ? (
-        <p className="mt-2 text-sm text-slate-400">No pending requests.</p>
+        <div className="flex flex-col items-center gap-1 rounded-xl border border-dashed border-[#223457] px-4 py-8 text-center">
+          <p className="text-sm font-semibold text-slate-300">
+            No requests waiting
+          </p>
+          <p className="max-w-[280px] text-xs text-slate-400">
+            New workshop applications land here for approval.
+          </p>
+        </div>
       ) : (
-        <ul className="grid gap-2.5">
+        <ul className="grid gap-2">
           {requests.map((request) => (
             <CenterRequestItem
               key={request.id}

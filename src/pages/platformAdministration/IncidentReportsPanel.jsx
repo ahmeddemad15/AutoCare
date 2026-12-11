@@ -93,7 +93,7 @@ function IncidentReportsPanel() {
   };
 
   return (
-    <AdminPanel title="Incident Reports" icon={<Flag width={18} height={18} />}>
+    <AdminPanel title="Incident Reports" icon={<Flag width={16} height={16} />}>
       <div className="mb-4 flex flex-wrap items-center gap-2">
         {FILTERS.map((filter) => (
           <Button
@@ -105,8 +105,12 @@ function IncidentReportsPanel() {
             {filter.label}
           </Button>
         ))}
-        <span className="ml-auto text-xs text-slate-500">
-          {loading ? "…" : `${reports.length} of ${total}`}
+        <span className="ml-auto text-xs font-medium text-slate-400 tabular-nums">
+          {loading
+            ? "…"
+            : total === 0
+              ? "No reports"
+              : `${reports.length} of ${total}`}
         </span>
       </div>
 
@@ -132,9 +136,14 @@ function IncidentReportsPanel() {
       )}
 
       {!loading && !error && reports.length === 0 && (
-        <p className="mt-2 text-sm text-slate-400">
-          {status === "open" ? "No open reports." : "No complaints."}
-        </p>
+        <div className="flex flex-col items-center gap-1 rounded-xl border border-dashed border-[#223457] px-4 py-8 text-center">
+          <p className="text-sm font-semibold text-slate-300">
+            {status === "open" ? "No open reports" : "No complaints"}
+          </p>
+          <p className="max-w-[280px] text-xs text-slate-400">
+            Customer complaints about a service show up here to be resolved.
+          </p>
+        </div>
       )}
 
       {!loading && !error && reports.length > 0 && (
