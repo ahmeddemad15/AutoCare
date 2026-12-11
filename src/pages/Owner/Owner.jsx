@@ -1,7 +1,7 @@
 import React from "react";
 import { Routes, Route, Navigate } from "react-router-dom";
 import Appointment from "./Appointment";
-import Dasboard from "./Dasboard";
+import Dashboard from "./Dashboard";
 import Centers_and_Booking from "./Centers_and_Booking";
 import Financial_Log from "./Financial_Log";
 import Owner_Nav from "./components/Owner_Nav";
@@ -25,7 +25,7 @@ const Owner = () => {
           <div className="mt-8">
             <Routes>
               <Route index element={<Navigate to="Dashboard" replace />} />
-              <Route path="Dashboard" element={<Dasboard />} />
+              <Route path="Dashboard" element={<Dashboard />} />
               <Route
                 path="Centers_and_Booking"
                 element={<Centers_and_Booking />}
