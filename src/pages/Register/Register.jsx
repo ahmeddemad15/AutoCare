@@ -16,8 +16,13 @@ const FIELD_VALIDATORS = {
   fullName: (data) => validateFullName(data.fullName),
   email: (data) => validateEmail(data.email),
   phone: (data) => validatePhone(data.phone),
+  centerName: (data) =>
+    data.accountType === "center" && !data.centerName.trim()
+      ? "Service center name is required"
+      : "",
   password: (data) => validatePassword(data.password),
-  confirmPassword: (data) => validateConfirmPassword(data.password, data.confirmPassword),
+  confirmPassword: (data) =>
+    validateConfirmPassword(data.password, data.confirmPassword),
   acceptedTerms: (data) => validateTerms(data.acceptedTerms),
 };
 
@@ -41,9 +46,12 @@ export default function Register() {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [formData, setFormData] = useState({
+    accountType: "owner",
     fullName: "",
     email: "",
     phone: "",
+    centerName: "",
+    centerAddress: "",
     password: "",
     confirmPassword: "",
     acceptedTerms: false,
@@ -61,9 +69,20 @@ export default function Register() {
     };
   }, [profilePreview]);
 
+  const handleAccountTypeChange = (type) => {
+    const nextData = { ...formData, accountType: type };
+    setFormData(nextData);
+    if (type === "owner") {
+      setErrors((prev) => ({ ...prev, centerName: "" }));
+    }
+  };
+
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
-    const nextData = { ...formData, [name]: type === "checkbox" ? checked : value };
+    const nextData = {
+      ...formData,
+      [name]: type === "checkbox" ? checked : value,
+    };
     setFormData(nextData);
 
     setErrors((prev) => {
@@ -102,11 +121,12 @@ export default function Register() {
     setServerError("");
     setSubmitting(true);
     try {
-      // The picture stays local until the team adds file storage to the backend.
       await register({ ...formData, profilePicture });
     } catch (error) {
       setServerError(
-        error.status === 409 ? "يوجد حساب مسجل بهذا البريد الإلكتروني بالفعل" : error.message,
+        error.status === 409
+          ? "An account with this email already exists"
+          : error.message,
       );
       setSubmitting(false);
     }
@@ -114,7 +134,7 @@ export default function Register() {
 
   return (
     <div
-      dir="rtl"
+      dir="ltr"
       className="min-h-screen bg-[#0F172A] flex items-center justify-center px-4 py-12"
     >
       <div className="w-full max-w-lg">
@@ -122,19 +142,58 @@ export default function Register() {
           <h1 className="text-3xl font-extrabold text-white">
             AUTO<span className="text-[#22D3EE]">CARE</span>
           </h1>
-          <p className="text-slate-400 text-sm mt-2">رعايتك لسيارتك تبدأ من هنا</p>
+          <p className="text-slate-400 text-sm mt-2">
+            Your car care starts here
+          </p>
         </Link>
 
         <div className="bg-[#172337] border border-slate-700/70 rounded-2xl p-6 sm:p-8 shadow-2xl">
           <div className="text-center mb-7">
             <div className="w-16 h-16 mx-auto rounded-2xl bg-blue-600/15 flex items-center justify-center text-3xl mb-4">
-              👤
+              {formData.accountType === "center" ? "🔧" : "👤"}
             </div>
-            <h2 className="text-2xl font-bold text-white">إنشاء حساب جديد</h2>
-            <p className="text-slate-400 text-sm mt-2">انضم إلى AutoCare وابدأ الاهتمام بسيارتك</p>
+            <h2 className="text-2xl font-bold text-white">
+              Create a New Account
+            </h2>
+            <p className="text-slate-400 text-sm mt-2">
+              {formData.accountType === "center"
+                ? "Register your service center on AutoCare"
+                : "Join AutoCare and start taking care of your car"}
+            </p>
           </div>
 
           <form onSubmit={handleSubmit} noValidate className="space-y-4">
+            <div>
+              <label className="block text-sm font-semibold text-slate-200 mb-2">
+                Account Type
+              </label>
+              <div className="grid grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => handleAccountTypeChange("owner")}
+                  className={`py-3 px-4 rounded-xl border text-sm font-bold transition cursor-pointer ${
+                    formData.accountType === "owner"
+                      ? "border-[#22D3EE] bg-blue-600/20 text-white"
+                      : "border-slate-700 bg-[#0F172A] text-slate-400 hover:border-slate-500"
+                  }`}
+                >
+                  🚗 Car Owner
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleAccountTypeChange("center")}
+                  className={`py-3 px-4 rounded-xl border text-sm font-bold transition cursor-pointer ${
+                    formData.accountType === "center"
+                      ? "border-[#22D3EE] bg-blue-600/20 text-white"
+                      : "border-slate-700 bg-[#0F172A] text-slate-400 hover:border-slate-500"
+                  }`}
+                >
+                  🔧 Service Center
+                </button>
+              </div>
+            </div>
+
             <ProfilePictureInput
               previewUrl={profilePreview}
               error={pictureError}
@@ -143,21 +202,64 @@ export default function Register() {
             />
 
             <div>
-              <label className="block text-sm font-semibold text-slate-200 mb-2">الاسم بالكامل</label>
+              <label className="block text-sm font-semibold text-slate-200 mb-2">
+                {formData.accountType === "center"
+                  ? "Manager Full Name"
+                  : "Full Name"}
+              </label>
               <input
                 type="text"
                 name="fullName"
                 value={formData.fullName}
                 onChange={handleChange}
-                placeholder="أدخل اسمك بالكامل"
+                placeholder="Enter your full name"
                 aria-invalid={Boolean(errors.fullName)}
                 className={inputClass(errors.fullName)}
               />
               <FieldError message={errors.fullName} />
             </div>
 
+            {formData.accountType === "center" && (
+              <>
+                <div>
+                  <label className="block text-sm font-semibold text-slate-200 mb-2">
+                    Service Center Name
+                  </label>
+                  <input
+                    type="text"
+                    name="centerName"
+                    value={formData.centerName}
+                    onChange={handleChange}
+                    placeholder="e.g., Al-Amal Auto Service Center"
+                    aria-invalid={Boolean(errors.centerName)}
+                    className={inputClass(errors.centerName)}
+                  />
+                  <FieldError message={errors.centerName} />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-semibold text-slate-200 mb-2">
+                    Center Address{" "}
+                    <span className="text-slate-400 font-normal">
+                      (Optional)
+                    </span>
+                  </label>
+                  <input
+                    type="text"
+                    name="centerAddress"
+                    value={formData.centerAddress}
+                    onChange={handleChange}
+                    placeholder="District, Street, City"
+                    className={inputClass(false)}
+                  />
+                </div>
+              </>
+            )}
+
             <div>
-              <label className="block text-sm font-semibold text-slate-200 mb-2">البريد الإلكتروني</label>
+              <label className="block text-sm font-semibold text-slate-200 mb-2">
+                Email Address
+              </label>
               <input
                 type="email"
                 name="email"
@@ -171,7 +273,9 @@ export default function Register() {
             </div>
 
             <div>
-              <label className="block text-sm font-semibold text-slate-200 mb-2">رقم الموبايل</label>
+              <label className="block text-sm font-semibold text-slate-200 mb-2">
+                Mobile Number
+              </label>
               <input
                 type="tel"
                 name="phone"
@@ -185,46 +289,50 @@ export default function Register() {
             </div>
 
             <div>
-              <label className="block text-sm font-semibold text-slate-200 mb-2">كلمة المرور</label>
+              <label className="block text-sm font-semibold text-slate-200 mb-2">
+                Password
+              </label>
               <div className="relative">
                 <input
                   type={showPassword ? "text" : "password"}
                   name="password"
                   value={formData.password}
                   onChange={handleChange}
-                  placeholder="8 أحرف على الأقل"
+                  placeholder="At least 8 characters"
                   aria-invalid={Boolean(errors.password)}
-                  className={inputClass(errors.password, "pl-16")}
+                  className={inputClass(errors.password, "pr-16")}
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute left-4 top-1/2 -translate-y-1/2 text-sm text-[#22D3EE]"
+                  className="absolute right-4 top-1/2 -translate-y-1/2 text-sm text-[#22D3EE]"
                 >
-                  {showPassword ? "إخفاء" : "إظهار"}
+                  {showPassword ? "Hide" : "Show"}
                 </button>
               </div>
               <FieldError message={errors.password} />
             </div>
 
             <div>
-              <label className="block text-sm font-semibold text-slate-200 mb-2">تأكيد كلمة المرور</label>
+              <label className="block text-sm font-semibold text-slate-200 mb-2">
+                Confirm Password
+              </label>
               <div className="relative">
                 <input
                   type={showConfirmPassword ? "text" : "password"}
                   name="confirmPassword"
                   value={formData.confirmPassword}
                   onChange={handleChange}
-                  placeholder="أعد كتابة كلمة المرور"
+                  placeholder="Re-enter your password"
                   aria-invalid={Boolean(errors.confirmPassword)}
-                  className={inputClass(errors.confirmPassword, "pl-16")}
+                  className={inputClass(errors.confirmPassword, "pr-16")}
                 />
                 <button
                   type="button"
                   onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                  className="absolute left-4 top-1/2 -translate-y-1/2 text-sm text-[#22D3EE]"
+                  className="absolute right-4 top-1/2 -translate-y-1/2 text-sm text-[#22D3EE]"
                 >
-                  {showConfirmPassword ? "إخفاء" : "إظهار"}
+                  {showConfirmPassword ? "Hide" : "Show"}
                 </button>
               </div>
               <FieldError message={errors.confirmPassword} />
@@ -239,13 +347,16 @@ export default function Register() {
                   onChange={handleChange}
                   className="mt-1 accent-blue-600"
                 />
-                <span>أوافق على شروط الاستخدام وسياسة الخصوصية</span>
+                <span>I agree to the Terms of Use and Privacy Policy</span>
               </label>
               <FieldError message={errors.acceptedTerms} />
             </div>
 
             {serverError && (
-              <p role="alert" className="text-red-400 text-sm bg-red-400/10 p-3 rounded-lg">
+              <p
+                role="alert"
+                className="text-red-400 text-sm bg-red-400/10 p-3 rounded-lg"
+              >
                 {serverError}
               </p>
             )}
@@ -255,22 +366,28 @@ export default function Register() {
               disabled={submitting}
               className="w-full bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-bold py-3 rounded-xl transition duration-300 shadow-lg shadow-blue-600/20"
             >
-              {submitting ? "جاري إنشاء الحساب..." : "إنشاء الحساب"}
+              {submitting ? "Creating Account..." : "Create Account"}
             </button>
           </form>
 
           <div className="text-center mt-6 pt-6 border-t border-slate-700">
             <p className="text-slate-400 text-sm">
-              لديك حساب بالفعل؟
-              <Link to="/login" className="text-[#22D3EE] font-bold mr-2 hover:text-cyan-300 transition">
-                تسجيل الدخول
+              Already have an account?
+              <Link
+                to="/login"
+                className="text-[#22D3EE] font-bold ml-2 hover:text-cyan-300 transition"
+              >
+                Sign In
               </Link>
             </p>
           </div>
         </div>
 
-        <Link to="/" className="block text-center text-slate-500 text-sm mt-6 hover:text-[#22D3EE] transition">
-          ← العودة إلى الصفحة الرئيسية
+        <Link
+          to="/"
+          className="block text-center text-slate-500 text-sm mt-6 hover:text-[#22D3EE] transition"
+        >
+          ← Back to Home
         </Link>
       </div>
     </div>

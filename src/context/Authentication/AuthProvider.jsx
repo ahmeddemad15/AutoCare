@@ -9,7 +9,10 @@ const JWT_PATTERN = /^[\w-]{1,2048}\.[\w-]{1,4096}\.[\w-]{1,2048}$/;
 // Only a well-formed JWT from the backend is ever written to browser storage.
 function sanitizeToken(value) {
   if (typeof value !== "string" || !JWT_PATTERN.test(value)) return null;
-  return value.split(".").map((part) => part.replace(/[^\w-]/g, "")).join(".");
+  return value
+    .split(".")
+    .map((part) => part.replace(/[^\w-]/g, ""))
+    .join(".");
 }
 
 const HOME_BY_ROLE = {
@@ -77,13 +80,31 @@ export default function AuthProvider({ children }) {
     startSession(data, remember);
   }
 
-  async function register({ fullName, email: newEmail, phone, password: newPassword }) {
-    const data = await registerRequest({
+  async function register({
+    fullName,
+    email: newEmail,
+    phone,
+    password: newPassword,
+    accountType = "owner",
+    centerName = "",
+    centerAddress = "",
+  }) {
+    const payload = {
       name: fullName,
       email: newEmail,
       phone,
       password: newPassword,
-    });
+      accountType,
+    };
+
+    if (accountType === "center") {
+      payload.centerName = centerName;
+      if (centerAddress.trim()) {
+        payload.centerAddress = centerAddress;
+      }
+    }
+
+    const data = await registerRequest(payload);
     startSession(data, false);
   }
 

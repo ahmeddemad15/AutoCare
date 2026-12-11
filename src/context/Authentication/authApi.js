@@ -1,4 +1,5 @@
-const API_BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:3000/api";
+const API_BASE_URL =
+  import.meta.env.VITE_API_URL || "http://localhost:3000/api";
 
 async function request(path, { method = "GET", token, body } = {}) {
   const headers = {};
@@ -13,12 +14,14 @@ async function request(path, { method = "GET", token, body } = {}) {
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
-    throw new Error("تعذر الاتصال بالخادم، حاول مرة أخرى");
+    throw new Error("Unable to connect to the server. Please try again.");
   }
 
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const error = new Error(data.message || "حدث خطأ، حاول مرة أخرى");
+    const error = new Error(
+      data.message || "Something went wrong. Please try again.",
+    );
     error.status = response.status;
     throw error;
   }
