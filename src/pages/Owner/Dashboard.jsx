@@ -11,10 +11,36 @@ import { useAuth } from "../../context/Authentication/useAuth";
 
 const API = import.meta.env.VITE_API_URL || "http://localhost:3000/api";
 
+// Only known resources and plain word / ObjectId segments may reach fetch,
+// so user input can never change the host or climb out of the API path.
+const RESOURCES = new Set([
+  "centers",
+  "reviews",
+  "services",
+  "vehicles",
+  "bookings",
+  "reminders",
+  "expenses",
+]);
+const SEGMENT = /^(?:[a-z-]+|[a-f\d]{24})$/i;
+
+function safeUrl(path) {
+  const cut = path.indexOf("?");
+  const route = cut === -1 ? path : path.slice(0, cut);
+  const query = cut === -1 ? "" : path.slice(cut + 1);
+  const parts = route.split("/").filter(Boolean);
+  if (!RESOURCES.has(parts[0]) || !parts.every((p) => SEGMENT.test(p))) {
+    throw new Error("Invalid request path.");
+  }
+  const search = new URLSearchParams(query).toString();
+  const encoded = parts.map((p) => encodeURIComponent(p)).join("/");
+  return `${API}/${encoded}${search ? `?${search}` : ""}`;
+}
+
 async function request(path, { method = "GET", token, body } = {}) {
   let res;
   try {
-    res = await fetch(API + path, {
+    res = await fetch(safeUrl(path), {
       method,
       headers: {
         ...(body && { "Content-Type": "application/json" }),
@@ -68,7 +94,8 @@ const isNumber = (v) => String(v).trim() !== "" && Number.isFinite(Number(v));
 const toUTC = (iso) => new Date(`${String(iso).slice(0, 10)}T00:00:00Z`);
 const daysFromToday = (iso) =>
   Math.round((toUTC(iso) - toUTC(todayISO())) / 864e5);
-const formatDate = (iso, opts = { month: "short", day: "numeric" }) =>
+const SHORT_DATE = { month: "short", day: "numeric" };
+const formatDate = (iso, opts = SHORT_DATE) =>
   toUTC(iso).toLocaleDateString("en-US", { ...opts, timeZone: "UTC" });
 
 // "10:00 AM" -> 600, used to sort appointments of the same day
@@ -607,7 +634,7 @@ export default function Dashboard() {
     if (!token) return;
     let cancelled = false;
 
-    (async () => {
+    void (async () => {
       try {
         const [v, r, b] = await Promise.all([
           request("/vehicles", { token }),

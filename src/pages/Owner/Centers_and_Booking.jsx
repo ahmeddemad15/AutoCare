@@ -13,10 +13,36 @@ import { useAuth } from "../../context/Authentication/useAuth";
 
 const API = import.meta.env.VITE_API_URL || "http://localhost:3000/api";
 
+// Only known resources and plain word / ObjectId segments may reach fetch,
+// so user input can never change the host or climb out of the API path.
+const RESOURCES = new Set([
+  "centers",
+  "reviews",
+  "services",
+  "vehicles",
+  "bookings",
+  "reminders",
+  "expenses",
+]);
+const SEGMENT = /^(?:[a-z-]+|[a-f\d]{24})$/i;
+
+function safeUrl(path) {
+  const cut = path.indexOf("?");
+  const route = cut === -1 ? path : path.slice(0, cut);
+  const query = cut === -1 ? "" : path.slice(cut + 1);
+  const parts = route.split("/").filter(Boolean);
+  if (!RESOURCES.has(parts[0]) || !parts.every((p) => SEGMENT.test(p))) {
+    throw new Error("Invalid request path.");
+  }
+  const search = new URLSearchParams(query).toString();
+  const encoded = parts.map((p) => encodeURIComponent(p)).join("/");
+  return `${API}/${encoded}${search ? `?${search}` : ""}`;
+}
+
 async function request(path, { method = "GET", token, body } = {}) {
   let res;
   try {
-    res = await fetch(API + path, {
+    res = await fetch(safeUrl(path), {
       method,
       headers: {
         ...(body && { "Content-Type": "application/json" }),
@@ -331,6 +357,12 @@ function BookingModal({
     f.date && slotMinutes !== undefined ? at(f.date, slotMinutes) : null;
   const cancelHours = settings?.cancellationDeadlineHours ?? 0;
 
+  let cancelNote = "";
+  if (settings?.allowCancellation === false) {
+    cancelNote = "This center does not allow cancellation. ";
+  } else if (apptAt) {
+    cancelNote = `Free cancellation until ${fmtDateTime(apptAt - cancelHours * 36e5)} (${cancelHours} hours before). `;
+  }
   const wantsOil = (s) => /oil/i.test(`${s.name} ${s.category}`);
   const oilSoon = vehicle && Number(vehicle.oilKmRemaining) <= OIL_RECOMMEND_KM;
 
@@ -878,11 +910,7 @@ function BookingModal({
                       : "The center confirms your slot"}
                   </span>
                   <p className="text-[11px] leading-relaxed text-[#94A3B8]">
-                    {settings.allowCancellation === false
-                      ? "This center does not allow cancellation. "
-                      : apptAt
-                        ? `Free cancellation until ${fmtDateTime(apptAt - cancelHours * 36e5)} (${cancelHours} hours before). `
-                        : ""}
+                    {cancelNote}
                     Final price is confirmed after inspection.
                   </p>
                 </>
@@ -1026,7 +1054,7 @@ const Centers_Booking = () => {
     if (!token) return;
     let cancelled = false;
 
-    (async () => {
+    void (async () => {
       try {
         const { centers = [] } = await request(
           `/centers${query ? `?search=${encodeURIComponent(query)}` : ""}`,
@@ -1104,6 +1132,74 @@ const Centers_Booking = () => {
     });
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
+
+  function renderCards() {
+    if (loading) {
+      return (
+        <div className="rounded-3xl border border-[#243c63] bg-[#142037] py-16 text-center text-sm font-semibold text-[#94A3B8]">
+          Loading service centers...
+        </div>
+      );
+    }
+    if (result.error) {
+      return (
+        <div className="rounded-3xl border border-red-500/40 bg-red-500/10 py-12 text-center text-red-300">
+          <p className="text-lg font-bold">Could not load the centers</p>
+          <p className="mt-1 text-sm">{result.error}</p>
+        </div>
+      );
+    }
+    if (shown.length === 0) {
+      return (
+        <div className="rounded-3xl border border-[#243c63] bg-[#142037] py-16 text-center text-[#94A3B8]">
+          <p className="text-lg font-bold text-[#F0F9FF]">No branches found</p>
+          <p className="mt-1 text-sm">Try a different search or filter.</p>
+        </div>
+      );
+    }
+    return (
+      <>
+        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+          {shown.map((card) => (
+            <BranchCard
+              key={card.branch._id}
+              card={card}
+              services={services}
+              onReviews={setReviewId}
+              onBook={setSelected}
+            />
+          ))}
+        </div>
+
+        {focus && (
+          <section className="mt-8 rounded-3xl border border-[#243c63] bg-[#142037] p-6">
+            <h2 className="mb-4 text-xl font-black">
+              Reviews for {focus.name}
+            </h2>
+            {focus.reviews.length === 0 ? (
+              <p className="text-sm text-[#94A3B8]">No reviews yet.</p>
+            ) : (
+              <div className="grid gap-5 md:grid-cols-3">
+                {focus.reviews.slice(0, 3).map((r) => (
+                  <div key={r._id}>
+                    <p className="text-sm font-bold">
+                      {r.user?.name || "Driver"}{" "}
+                      <span className="text-yellow-400">
+                        {Math.round(r.rating)} stars
+                      </span>
+                    </p>
+                    {r.comment && (
+                      <p className="mt-1 text-sm text-[#94A3B8]">{r.comment}</p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+      </>
+    );
+  }
 
   const chip = (active) =>
     `cursor-pointer rounded-2xl border px-5 py-3 text-sm font-bold transition ${
@@ -1227,66 +1323,7 @@ const Centers_Booking = () => {
         </div>
 
         {/* cards */}
-        {loading ? (
-          <div className="rounded-3xl border border-[#243c63] bg-[#142037] py-16 text-center text-sm font-semibold text-[#94A3B8]">
-            Loading service centers...
-          </div>
-        ) : result.error ? (
-          <div className="rounded-3xl border border-red-500/40 bg-red-500/10 py-12 text-center text-red-300">
-            <p className="text-lg font-bold">Could not load the centers</p>
-            <p className="mt-1 text-sm">{result.error}</p>
-          </div>
-        ) : shown.length === 0 ? (
-          <div className="rounded-3xl border border-[#243c63] bg-[#142037] py-16 text-center text-[#94A3B8]">
-            <p className="text-lg font-bold text-[#F0F9FF]">
-              No branches found
-            </p>
-            <p className="mt-1 text-sm">Try a different search or filter.</p>
-          </div>
-        ) : (
-          <>
-            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-              {shown.map((card) => (
-                <BranchCard
-                  key={card.branch._id}
-                  card={card}
-                  services={services}
-                  onReviews={setReviewId}
-                  onBook={setSelected}
-                />
-              ))}
-            </div>
-
-            {focus && (
-              <section className="mt-8 rounded-3xl border border-[#243c63] bg-[#142037] p-6">
-                <h2 className="mb-4 text-xl font-black">
-                  Reviews for {focus.name}
-                </h2>
-                {focus.reviews.length === 0 ? (
-                  <p className="text-sm text-[#94A3B8]">No reviews yet.</p>
-                ) : (
-                  <div className="grid gap-5 md:grid-cols-3">
-                    {focus.reviews.slice(0, 3).map((r) => (
-                      <div key={r._id}>
-                        <p className="text-sm font-bold">
-                          {r.user?.name || "Driver"}{" "}
-                          <span className="text-yellow-400">
-                            {Math.round(r.rating)} stars
-                          </span>
-                        </p>
-                        {r.comment && (
-                          <p className="mt-1 text-sm text-[#94A3B8]">
-                            {r.comment}
-                          </p>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </section>
-            )}
-          </>
-        )}
+        {renderCards()}
 
         {selected && (
           <BookingModal
