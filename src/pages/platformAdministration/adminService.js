@@ -1,34 +1,33 @@
-// Replaceable data layer. Every function returns a Promise, so swapping the
-// mock for fetch('/api/admin/...') later does not change any component.
-// IS_MOCK_DATA stays true until real endpoints are wired in.
+// Data layer for the admin dashboard. Every function returns a Promise, so the
+// page never touches fetch directly. All data comes from the real API now.
 import {
-  mockStats,
-  mockMonthlyVolume,
-  mockAffiliationRequests,
-} from "./adminMockData";
+  approveCenterApplication,
+  fetchCenterApplications,
+  fetchPlatformStats,
+  rejectCenterApplication,
+} from "./adminApi";
 
-export const IS_MOCK_DATA = true;
+// Kept as a marker: false means every number on the page comes from the API.
+export const IS_MOCK_DATA = false;
 
-const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-export async function fetchAdminDashboard() {
-  // TODO: replace with GET /api/admin/dashboard (FR-28)
-  await wait(300);
+// Stats + volume chart come from GET /api/admin/stats, the request list from
+// GET /api/admin/center-applications. Both are admin-only endpoints.
+export async function fetchAdminDashboard(token) {
+  const [platform, affiliationRequests] = await Promise.all([
+    fetchPlatformStats(token),
+    fetchCenterApplications(token),
+  ]);
   return {
-    stats: mockStats,
-    monthlyVolume: mockMonthlyVolume,
-    affiliationRequests: mockAffiliationRequests,
+    stats: platform.stats,
+    monthlyVolume: platform.monthlyVolume,
+    affiliationRequests,
   };
 }
 
-export async function approveCenterRequest(requestId) {
-  // TODO: replace with POST /api/admin/center-requests/:id/approve (FR-26)
-  await wait(300);
-  return { id: requestId, status: "approved", simulated: IS_MOCK_DATA };
+export function approveCenterRequest(token, requestId) {
+  return approveCenterApplication(token, requestId);
 }
 
-export async function declineCenterRequest(requestId) {
-  // TODO: replace with POST /api/admin/center-requests/:id/decline (FR-26)
-  await wait(300);
-  return { id: requestId, status: "declined", simulated: IS_MOCK_DATA };
+export function declineCenterRequest(token, requestId) {
+  return rejectCenterApplication(token, requestId);
 }
