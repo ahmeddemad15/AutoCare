@@ -293,6 +293,661 @@ function ReviewsPanel({ reviews }) {
 /* =========================================================
    Booking modal
    ========================================================= */
+/* ---------- booking validation (pure, no component state) ---------- */
+const BOOKING_RULES = [
+  ["branch", (f) => !f.branchId, "Choose a branch."],
+  ["vehicle", (f) => !f.vehicleId, "Choose or add a vehicle."],
+  ["services", (f) => f.serviceIds.length === 0, "Pick at least one service."],
+  ["problem", (f) => f.problem.length > 200, "Up to 200 characters."],
+  ["date", (f) => !f.date, "Pick a day."],
+  ["slot", (f) => !f.slot, "Pick a time."],
+  [
+    "phone",
+    (f) => !PHONE_PATTERN.test(f.phone.trim()),
+    "Enter a valid Egyptian mobile number, like 01012345678.",
+  ],
+];
+
+function validateBooking(f) {
+  return Object.fromEntries(
+    BOOKING_RULES.filter(([, isBad]) => isBad(f)).map(([key, , msg]) => [
+      key,
+      msg,
+    ]),
+  );
+}
+
+function vehicleNameError(name) {
+  if (!name) return "Enter the make and model.";
+  if (!/[A-Za-z]/.test(name)) return "Write the name in English letters.";
+  if (name.length > 100) return "Up to 100 characters.";
+  return "";
+}
+
+function vehicleYearError(value) {
+  const year = Number(value);
+  const maxYear = new Date().getFullYear() + 1;
+  const valid = Number.isInteger(year) && year >= 1980 && year <= maxYear;
+  return valid ? "" : `Enter a year between 1980 and ${maxYear}.`;
+}
+
+function vehiclePlateError(plate) {
+  if (!plate) return "Enter the plate number.";
+  if (plate.length > 20) return "Up to 20 characters.";
+  return "";
+}
+
+function vehicleOdometerError(value) {
+  const valid = isNumber(value) && Number(value) >= 0;
+  return valid ? "" : "Enter the current odometer in km.";
+}
+
+function validateNewVehicle(nv) {
+  const checks = {
+    name: vehicleNameError(nv.name.trim()),
+    year: vehicleYearError(nv.year),
+    plate: vehiclePlateError(nv.plate.trim()),
+    odometerKm: vehicleOdometerError(nv.odometerKm),
+  };
+  return Object.fromEntries(Object.entries(checks).filter(([, msg]) => msg));
+}
+
+/* ---------- booking helpers ---------- */
+function cancellationNote(settings, apptAt) {
+  if (settings?.allowCancellation === false) {
+    return "This center does not allow cancellation. ";
+  }
+  if (!apptAt) return "";
+  const hours = settings?.cancellationDeadlineHours ?? 0;
+  return `Free cancellation until ${fmtDateTime(apptAt - hours * 36e5)} (${hours} hours before). `;
+}
+
+// slots that start before "now + the center's notice period" can't be booked
+const isTooSoon = (iso, minutes, noticeHours) =>
+  at(iso, minutes) <= Date.now() + noticeHours * 36e5;
+const wantsOil = (s) => /oil/i.test(`${s.name} ${s.category}`);
+const closedDays = (branch) =>
+  DAY_NAMES.filter((d) => !(branch.days || []).includes(d));
+
+// "Closed", "Too soon" or "" for one day button
+function dayStatus(d, branch, slots, tooEarly) {
+  if (!(branch.days || []).includes(d.dow)) return "Closed";
+  const last = slots[slots.length - 1];
+  return !last || tooEarly(d.iso, last.minutes) ? "Too soon" : "";
+}
+
+/* =========================================================
+   Booking modal pieces
+   ========================================================= */
+function BranchInfo({ branch }) {
+  const state = openState(branch);
+  const closed = closedDays(branch);
+  return (
+    <div className="mt-3 rounded-xl border border-sky-400/25 bg-sky-400/10 p-3 text-xs leading-relaxed text-sky-200">
+      <p className="flex flex-wrap items-center gap-2">
+        <span className={`${pill} ${state.ok ? GREEN : RED}`}>
+          {state.text}
+        </span>
+        <span className="font-bold">
+          {daysLabel(branch.days)}, {fmtHour(branch.open)} to{" "}
+          {fmtHour(branch.close)}
+        </span>
+        {closed.length > 0 && (
+          <span className="text-sky-300/80">Closed {closed.join(", ")}</span>
+        )}
+      </p>
+      <p className="mt-1.5">
+        {branch.address}.{branch.phone ? ` Phone ${branch.phone}.` : ""}
+        {branch.manager ? ` Branch manager: ${branch.manager}.` : ""}
+      </p>
+    </div>
+  );
+}
+
+function BranchSection({ center, branch, branchId, error, onChange }) {
+  return (
+    <section className={panel}>
+      <h4 className={panelTitle}>Center and branch</h4>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div>
+          <span className={label}>Service center</span>
+          <div className={input}>{center.name}</div>
+        </div>
+        <label className="block">
+          <span className={label}>Branch</span>
+          <select
+            value={branchId}
+            onChange={(e) => onChange(e.target.value)}
+            disabled={center.branches.length === 0}
+            className={select}
+          >
+            <option value="">Select a branch</option>
+            {center.branches.map((b) => (
+              <option key={b._id} value={b._id}>
+                {b.name}
+              </option>
+            ))}
+          </select>
+          {error && <span className={`${errorText} block`}>{error}</span>}
+        </label>
+      </div>
+
+      {center.branches.length === 0 && (
+        <p className="mt-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-300">
+          This center has no active branch right now, so it can’t take bookings
+          yet.
+        </p>
+      )}
+
+      {branch && <BranchInfo branch={branch} />}
+    </section>
+  );
+}
+
+function VehicleField({
+  text,
+  placeholder,
+  hint,
+  numeric,
+  value,
+  error,
+  onChange,
+}) {
+  return (
+    <label className="block">
+      <span className={label}>{text}</span>
+      <input
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        inputMode={numeric ? "numeric" : undefined}
+        placeholder={placeholder}
+        className={input}
+      />
+      {hint && (
+        <span className="mt-1 block text-[11px] text-[#94A3B8]">{hint}</span>
+      )}
+      {error && <span className={`${errorText} block`}>{error}</span>}
+    </label>
+  );
+}
+
+const EMPTY_VEHICLE = { name: "", year: "", plate: "", odometerKm: "" };
+
+function AddVehicleForm({ canCancel, onCreated, onCancel }) {
+  const { token } = useAuth();
+  const [nv, setNv] = useState(EMPTY_VEHICLE);
+  const [errors, setErrors] = useState({});
+  const [saving, setSaving] = useState(false);
+
+  const field = (key, props) => (
+    <VehicleField
+      {...props}
+      value={nv[key]}
+      error={errors[key]}
+      onChange={(v) => setNv((c) => ({ ...c, [key]: v }))}
+    />
+  );
+
+  async function save() {
+    const found = validateNewVehicle(nv);
+    setErrors(found);
+    if (Object.keys(found).length) return;
+
+    setSaving(true);
+    try {
+      const { vehicle } = await request("/vehicles", {
+        method: "POST",
+        token,
+        body: {
+          name: nv.name.trim(),
+          year: Number(nv.year),
+          plate: nv.plate.trim(),
+          odometerKm: Number(nv.odometerKm),
+        },
+      });
+      onCreated(vehicle);
+    } catch (err) {
+      setErrors({ server: err.message });
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="mt-3 space-y-3 rounded-xl border border-dashed border-[#35507f] p-4">
+      <div className="grid gap-3 sm:grid-cols-2">
+        {field("name", {
+          text: "Make and model",
+          placeholder: "Nissan Sunny",
+          hint: "English letters only, up to 100 characters.",
+        })}
+        {field("year", { text: "Year", placeholder: "2022", numeric: true })}
+        {field("plate", {
+          text: "Plate number",
+          placeholder: "ABC 1234",
+          hint: "One active car per plate on your account.",
+        })}
+        {field("odometerKm", {
+          text: "Odometer (km)",
+          placeholder: "45000",
+          numeric: true,
+        })}
+      </div>
+      {errors.server && <p className={errorText}>{errors.server}</p>}
+      <div className="flex justify-end gap-2.5">
+        {canCancel && (
+          <button type="button" onClick={onCancel} className={ghostBtn}>
+            Cancel
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={save}
+          disabled={saving}
+          className={primaryBtn}
+        >
+          {saving ? "Saving..." : "Save vehicle"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function VehicleChoice({ vehicle, active, onPick }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onPick}
+      className={`${choice(active)} p-3 text-start`}
+    >
+      <span className="block text-sm font-extrabold">{vehicle.name}</span>
+      <span className="font-num block text-xs opacity-80">
+        {vehicle.plate}, {Number(vehicle.odometerKm).toLocaleString("en-US")} km
+      </span>
+      <span className="block text-xs font-bold opacity-90">
+        Oil change due in{" "}
+        {Number(vehicle.oilKmRemaining ?? 0).toLocaleString("en-US")} km
+      </span>
+    </button>
+  );
+}
+
+function VehicleSection({ vehicles, selectedId, error, onSelect, onCreated }) {
+  const [adding, setAdding] = useState(vehicles.length === 0);
+
+  const created = (vehicle) => {
+    onCreated(vehicle);
+    setAdding(false);
+  };
+
+  return (
+    <section className={panel}>
+      <h4 className={panelTitle}>Vehicle</h4>
+      {vehicles.length > 0 && (
+        <div className="grid gap-3 sm:grid-cols-3">
+          {vehicles.map((v) => (
+            <VehicleChoice
+              key={v._id}
+              vehicle={v}
+              active={v._id === selectedId}
+              onPick={() => onSelect(v._id)}
+            />
+          ))}
+          {!adding && (
+            <button
+              type="button"
+              onClick={() => setAdding(true)}
+              className="cursor-pointer rounded-xl border border-dashed border-[#35507f] p-3 text-start text-[#38BDF8] hover:border-[#38BDF8]"
+            >
+              <span className="block text-sm font-extrabold">
+                + Add new vehicle
+              </span>
+              <span className="block text-xs text-[#94A3B8]">
+                Takes 20 seconds
+              </span>
+            </button>
+          )}
+        </div>
+      )}
+      {error && <p className={errorText}>{error}</p>}
+
+      {adding && (
+        <AddVehicleForm
+          canCancel={vehicles.length > 0}
+          onCreated={created}
+          onCancel={() => setAdding(false)}
+        />
+      )}
+    </section>
+  );
+}
+
+function ServiceChoice({ service, active, recommendedFor, onToggle }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onToggle}
+      className={`${choice(active)} flex w-full items-center justify-between gap-4 px-4 py-3 text-start`}
+    >
+      <span>
+        <span className="flex flex-wrap items-center gap-2 text-sm font-extrabold">
+          {service.name}
+          {recommendedFor && (
+            <span className={`${pill} ${SKY} !py-0.5 text-[11px]`}>
+              Recommended for {recommendedFor}
+            </span>
+          )}
+        </span>
+        <span
+          className={`block text-xs ${active ? "text-white/80" : "text-[#94A3B8]"}`}
+        >
+          <span className="capitalize">{service.category}</span>
+          {service.description ? `. ${service.description}` : ""}
+        </span>
+      </span>
+      <span className="font-num shrink-0 text-sm font-black">
+        {money(service.price)}
+      </span>
+    </button>
+  );
+}
+
+function ServicesSection({
+  services,
+  selectedIds,
+  vehicle,
+  oilSoon,
+  problem,
+  errors,
+  onToggle,
+  onProblem,
+}) {
+  return (
+    <section className={panel}>
+      <h4 className={panelTitle}>Services needed</h4>
+      <p className="mb-3 text-xs text-[#94A3B8]">
+        Pick one or more. The center confirms the final price after inspection.
+      </p>
+
+      {services.length === 0 ? (
+        <p className="text-sm text-[#94A3B8]">
+          No services are available right now.
+        </p>
+      ) : (
+        <div className="space-y-2.5">
+          {services.map((s) => (
+            <ServiceChoice
+              key={s._id}
+              service={s}
+              active={selectedIds.includes(s._id)}
+              recommendedFor={oilSoon && wantsOil(s) ? vehicle.name : ""}
+              onToggle={() => onToggle(s._id)}
+            />
+          ))}
+        </div>
+      )}
+      {errors.services && <p className={errorText}>{errors.services}</p>}
+
+      <label className="mt-4 block">
+        <span className="flex items-center justify-between">
+          <span className={label}>Describe the problem (optional)</span>
+          <span className="font-num text-[11px] text-[#94A3B8]">
+            {problem.length}/200
+          </span>
+        </span>
+        <textarea
+          rows="3"
+          value={problem}
+          onChange={(e) => onProblem(e.target.value)}
+          placeholder="Anything we should know about your car?"
+          className={`${input} resize-y`}
+        />
+        {errors.problem && (
+          <span className={`${errorText} block`}>{errors.problem}</span>
+        )}
+      </label>
+    </section>
+  );
+}
+
+function DayButton({ day, status, selected, onPick }) {
+  return (
+    <button
+      type="button"
+      disabled={status !== ""}
+      aria-pressed={selected}
+      onClick={onPick}
+      className={`${choice(selected)} font-num flex w-[68px] flex-col items-center px-2 py-2 text-xs font-bold`}
+    >
+      <span>{day.isToday ? "Today" : day.dow}</span>
+      <span className="text-lg font-black">{day.day}</span>
+      {status && <span className="text-[10px] font-semibold">{status}</span>}
+    </button>
+  );
+}
+
+function SlotPicker({ slots, branch, date, slot, error, tooEarly, onPick }) {
+  const lastLabel = slots.length ? slots[slots.length - 1].label : "-";
+  return (
+    <>
+      {slots.length === 0 ? (
+        <p className="mt-3 text-sm text-amber-300">
+          This branch has no bookable hours.
+        </p>
+      ) : (
+        <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+          {slots.map((s) => (
+            <button
+              key={s.label}
+              type="button"
+              disabled={tooEarly(date, s.minutes)}
+              aria-pressed={slot === s.label}
+              onClick={() => onPick(s.label)}
+              className={`${choice(slot === s.label)} font-num px-3 py-3 text-sm font-bold`}
+            >
+              {s.label}
+            </button>
+          ))}
+        </div>
+      )}
+      {error && <p className={errorText}>{error}</p>}
+      <p className="mt-3 text-[11px] text-[#94A3B8]">
+        Last slot starts at {lastLabel}; the branch closes at{" "}
+        {fmtHour(branch.close)}. If the branch is full on this day, you’ll be
+        told when you confirm.
+      </p>
+    </>
+  );
+}
+
+function DateTimeSection({
+  branch,
+  slots,
+  days,
+  notice,
+  form,
+  errors,
+  moreDays,
+  tooEarly,
+  onPickDay,
+  onPickSlot,
+  onToggleMore,
+}) {
+  return (
+    <section className={panel}>
+      <h4 className={panelTitle}>Date and time</h4>
+      {!branch ? (
+        <p className="text-sm text-[#94A3B8]">Choose a branch first.</p>
+      ) : (
+        <>
+          <p className="mb-3 text-xs text-[#94A3B8]">
+            {notice > 0 ? `This center needs ${notice} hours notice. ` : ""}
+            Open days come from the branch schedule.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {days.map((d) => (
+              <DayButton
+                key={d.iso}
+                day={d}
+                status={dayStatus(d, branch, slots, tooEarly)}
+                selected={form.date === d.iso}
+                onPick={() => onPickDay(d.iso)}
+              />
+            ))}
+            <button
+              type="button"
+              onClick={onToggleMore}
+              className="w-[68px] cursor-pointer rounded-xl border border-[#243c63] bg-[#142037] text-xs font-bold text-[#94A3B8] hover:text-white"
+            >
+              {moreDays ? "Less" : "More"}
+            </button>
+          </div>
+          {errors.date && <p className={errorText}>{errors.date}</p>}
+
+          {form.date && (
+            <SlotPicker
+              slots={slots}
+              branch={branch}
+              date={form.date}
+              slot={form.slot}
+              error={errors.slot}
+              tooEarly={tooEarly}
+              onPick={onPickSlot}
+            />
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+function ContactSection({ phone, error, onChange }) {
+  return (
+    <section className={panel}>
+      <h4 className={panelTitle}>Contact</h4>
+      <label className="block">
+        <span className={label}>Mobile number</span>
+        <input
+          value={phone}
+          onChange={(e) => onChange(e.target.value)}
+          inputMode="tel"
+          placeholder="01012345678"
+          className={input}
+        />
+        {error && <span className={`${errorText} block`}>{error}</span>}
+      </label>
+    </section>
+  );
+}
+
+function SummaryServices({ chosen }) {
+  if (chosen.length === 0) {
+    return <p className="text-[#94A3B8]">No services selected</p>;
+  }
+  return chosen.map((s) => (
+    <div key={s._id} className="flex justify-between gap-3">
+      <span>{s.name}</span>
+      <span className="font-num font-bold">{money(s.price)}</span>
+    </div>
+  ));
+}
+
+function ConfirmationNote({ settings, cancelNote }) {
+  const auto = settings.automaticConfirmation;
+  return (
+    <>
+      <span
+        className={`${pill} inline-block ${auto ? GREEN : "border-amber-500/40 bg-amber-500/10 text-amber-300"}`}
+      >
+        {auto ? "Confirmed instantly" : "The center confirms your slot"}
+      </span>
+      <p className="text-[11px] leading-relaxed text-[#94A3B8]">
+        {cancelNote}
+        Final price is confirmed after inspection.
+      </p>
+    </>
+  );
+}
+
+function BookingSummary({
+  center,
+  branch,
+  vehicle,
+  apptAt,
+  chosen,
+  total,
+  settings,
+  cancelNote,
+  serverError,
+  submitting,
+  onClose,
+}) {
+  return (
+    <aside className="lg:sticky lg:top-0 lg:self-start">
+      <div className="cb-summary space-y-3 rounded-2xl border border-[#38BDF8]/60 p-5">
+        <h4 className="text-base font-extrabold">Booking summary</h4>
+        <div>
+          <p className="text-sm font-bold leading-snug">{center.name}</p>
+          <p className="text-xs text-[#94A3B8]">
+            {branch ? `${branch.name} branch` : "No branch selected"}
+          </p>
+        </div>
+        <div className="border-t border-[#243c63] pt-3 text-xs">
+          <p className="text-[#94A3B8]">Vehicle</p>
+          <p className="font-bold">
+            {vehicle ? `${vehicle.name} (${vehicle.plate})` : "Not selected"}
+          </p>
+        </div>
+        <div className="text-xs">
+          <p className="text-[#94A3B8]">When</p>
+          <p className="font-bold">
+            {apptAt ? fmtDateTime(apptAt) : "Not selected"}
+          </p>
+        </div>
+        <div className="space-y-1 border-t border-[#243c63] pt-3 text-xs">
+          <SummaryServices chosen={chosen} />
+        </div>
+        <div className="flex items-baseline justify-between border-t border-[#243c63] pt-3">
+          <span className="text-xs font-bold text-[#94A3B8]">
+            Estimated total
+          </span>
+          <span className="font-num text-xl font-black text-[#22D3EE]">
+            {money(total)}
+          </span>
+        </div>
+
+        {settings && (
+          <ConfirmationNote settings={settings} cancelNote={cancelNote} />
+        )}
+
+        {serverError && (
+          <p className="rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-xs font-bold text-red-300">
+            {serverError}
+          </p>
+        )}
+        <button
+          type="submit"
+          disabled={submitting || center.branches.length === 0}
+          className={`${primaryBtn} w-full !py-3`}
+        >
+          {submitting ? "Sending..." : "Confirm booking"}
+        </button>
+        <button
+          type="button"
+          onClick={onClose}
+          className={`${ghostBtn} w-full !py-3`}
+        >
+          Cancel
+        </button>
+      </div>
+    </aside>
+  );
+}
+
+/* =========================================================
+   Booking modal
+   ========================================================= */
 function BookingModal({
   card,
   vehicles,
@@ -322,17 +977,6 @@ function BookingModal({
   const [submitting, setSubmitting] = useState(false);
   const [serverError, setServerError] = useState("");
 
-  // add-vehicle mini form
-  const [adding, setAdding] = useState(vehicles.length === 0);
-  const [nv, setNv] = useState({
-    name: "",
-    year: "",
-    plate: "",
-    odometerKm: "",
-  });
-  const [nvErr, setNvErr] = useState({});
-  const [nvSaving, setNvSaving] = useState(false);
-
   useEffect(() => {
     const onKey = (e) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
@@ -345,94 +989,23 @@ function BookingModal({
   const chosen = services.filter((s) => f.serviceIds.includes(s._id));
   const total = chosen.reduce((sum, s) => sum + (Number(s.price) || 0), 0);
 
-  const state = branch ? openState(branch) : null;
   const slots = branch ? buildSlots(branch.open, branch.close) : [];
   const notice = settings?.advanceBookingHours ?? 0;
-  const earliest = Date.now() + notice * 36e5; // slots before this are too soon
-  const tooEarly = (iso, minutes) => at(iso, minutes) <= earliest;
+  const tooEarly = (iso, minutes) => isTooSoon(iso, minutes, notice);
   const days = buildDays(14).slice(0, moreDays ? 14 : 7);
 
   const slotMinutes = slots.find((s) => s.label === f.slot)?.minutes;
   const apptAt =
     f.date && slotMinutes !== undefined ? at(f.date, slotMinutes) : null;
-  const cancelHours = settings?.cancellationDeadlineHours ?? 0;
-
-  let cancelNote = "";
-  if (settings?.allowCancellation === false) {
-    cancelNote = "This center does not allow cancellation. ";
-  } else if (apptAt) {
-    cancelNote = `Free cancellation until ${fmtDateTime(apptAt - cancelHours * 36e5)} (${cancelHours} hours before). `;
-  }
-  const wantsOil = (s) => /oil/i.test(`${s.name} ${s.category}`);
   const oilSoon = vehicle && Number(vehicle.oilKmRemaining) <= OIL_RECOMMEND_KM;
-
-  /* ---------- validation ---------- */
-  function validate() {
-    const e = {};
-    if (!f.branchId) e.branch = "Choose a branch.";
-    if (!f.vehicleId) e.vehicle = "Choose or add a vehicle.";
-    if (f.serviceIds.length === 0) e.services = "Pick at least one service.";
-    if (f.problem.length > 200) e.problem = "Up to 200 characters.";
-    if (!f.date) e.date = "Pick a day.";
-    if (!f.slot) e.slot = "Pick a time.";
-    if (!PHONE_PATTERN.test(f.phone.trim()))
-      e.phone = "Enter a valid Egyptian mobile number, like 01012345678.";
-    return e;
-  }
-  const errors = submitted ? validate() : {};
-
-  function validateVehicle() {
-    const e = {};
-    const name = nv.name.trim();
-    const plate = nv.plate.trim();
-    const year = Number(nv.year);
-    const maxYear = new Date().getFullYear() + 1;
-    if (!name) e.name = "Enter the make and model.";
-    else if (!/[A-Za-z]/.test(name))
-      e.name = "Write the name in English letters.";
-    else if (name.length > 100) e.name = "Up to 100 characters.";
-    if (!Number.isInteger(year) || year < 1980 || year > maxYear)
-      e.year = `Enter a year between 1980 and ${maxYear}.`;
-    if (!plate) e.plate = "Enter the plate number.";
-    else if (plate.length > 20) e.plate = "Up to 20 characters.";
-    if (!isNumber(nv.odometerKm) || Number(nv.odometerKm) < 0)
-      e.odometerKm = "Enter the current odometer in km.";
-    return e;
-  }
+  const errors = submitted ? validateBooking(f) : {};
 
   /* ---------- actions ---------- */
-  async function saveVehicle() {
-    const e = validateVehicle();
-    setNvErr(e);
-    if (Object.keys(e).length) return;
-    setNvSaving(true);
-    try {
-      const { vehicle: created } = await request("/vehicles", {
-        method: "POST",
-        token,
-        body: {
-          name: nv.name.trim(),
-          year: Number(nv.year),
-          plate: nv.plate.trim(),
-          odometerKm: Number(nv.odometerKm),
-        },
-      });
-      setVehicles((list) => [created, ...list]);
-      set({ vehicleId: created._id });
-      setAdding(false);
-      setNv({ name: "", year: "", plate: "", odometerKm: "" });
-    } catch (err) {
-      setNvErr({ server: err.message });
-    } finally {
-      setNvSaving(false);
-    }
-  }
-
   async function submit(event) {
     event.preventDefault();
     setSubmitted(true);
     setServerError("");
-    if (Object.keys(validate()).length) return;
+    if (Object.keys(validateBooking(f)).length) return;
 
     setSubmitting(true);
     try {
@@ -465,22 +1038,10 @@ function BookingModal({
         : [...f.serviceIds, id],
     });
 
-  const nvField = (key, text, placeholder, hint, numeric) => (
-    <label className="block">
-      <span className={label}>{text}</span>
-      <input
-        value={nv[key]}
-        onChange={(e) => setNv((c) => ({ ...c, [key]: e.target.value }))}
-        inputMode={numeric ? "numeric" : undefined}
-        placeholder={placeholder}
-        className={input}
-      />
-      {hint && (
-        <span className="mt-1 block text-[11px] text-[#94A3B8]">{hint}</span>
-      )}
-      {nvErr[key] && <span className={`${errorText} block`}>{nvErr[key]}</span>}
-    </label>
-  );
+  const vehicleCreated = (created) => {
+    setVehicles((list) => [created, ...list]);
+    set({ vehicleId: created._id });
+  };
 
   /* ---------- render ---------- */
   return (
@@ -504,439 +1065,69 @@ function BookingModal({
           className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]"
         >
           <div className="space-y-5">
-            {/* center + branch */}
-            <section className={panel}>
-              <h4 className={panelTitle}>Center and branch</h4>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <span className={label}>Service center</span>
-                  <div className={input}>{center.name}</div>
-                </div>
-                <label className="block">
-                  <span className={label}>Branch</span>
-                  <select
-                    value={f.branchId}
-                    onChange={(e) =>
-                      set({ branchId: e.target.value, date: "", slot: "" })
-                    }
-                    disabled={center.branches.length === 0}
-                    className={select}
-                  >
-                    <option value="">Select a branch</option>
-                    {center.branches.map((b) => (
-                      <option key={b._id} value={b._id}>
-                        {b.name}
-                      </option>
-                    ))}
-                  </select>
-                  {errors.branch && (
-                    <span className={`${errorText} block`}>
-                      {errors.branch}
-                    </span>
-                  )}
-                </label>
-              </div>
-
-              {center.branches.length === 0 && (
-                <p className="mt-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-300">
-                  This center has no active branch right now, so it can’t take
-                  bookings yet.
-                </p>
-              )}
-
-              {branch && (
-                <div className="mt-3 rounded-xl border border-sky-400/25 bg-sky-400/10 p-3 text-xs leading-relaxed text-sky-200">
-                  <p className="flex flex-wrap items-center gap-2">
-                    <span className={`${pill} ${state.ok ? GREEN : RED}`}>
-                      {state.text}
-                    </span>
-                    <span className="font-bold">
-                      {daysLabel(branch.days)}, {fmtHour(branch.open)} to{" "}
-                      {fmtHour(branch.close)}
-                    </span>
-                    {DAY_NAMES.some(
-                      (d) => !(branch.days || []).includes(d),
-                    ) && (
-                      <span className="text-sky-300/80">
-                        Closed{" "}
-                        {DAY_NAMES.filter(
-                          (d) => !(branch.days || []).includes(d),
-                        ).join(", ")}
-                      </span>
-                    )}
-                  </p>
-                  <p className="mt-1.5">
-                    {branch.address}.
-                    {branch.phone ? ` Phone ${branch.phone}.` : ""}
-                    {branch.manager
-                      ? ` Branch manager: ${branch.manager}.`
-                      : ""}
-                  </p>
-                </div>
-              )}
-            </section>
+            <BranchSection
+              center={center}
+              branch={branch}
+              branchId={f.branchId}
+              error={errors.branch}
+              onChange={(id) => set({ branchId: id, date: "", slot: "" })}
+            />
 
             <ReviewsPanel reviews={center.reviews} />
 
-            {/* vehicle */}
-            <section className={panel}>
-              <h4 className={panelTitle}>Vehicle</h4>
-              {vehicles.length > 0 && (
-                <div className="grid gap-3 sm:grid-cols-3">
-                  {vehicles.map((v) => (
-                    <button
-                      key={v._id}
-                      type="button"
-                      aria-pressed={v._id === f.vehicleId}
-                      onClick={() => set({ vehicleId: v._id })}
-                      className={`${choice(v._id === f.vehicleId)} p-3 text-start`}
-                    >
-                      <span className="block text-sm font-extrabold">
-                        {v.name}
-                      </span>
-                      <span className="font-num block text-xs opacity-80">
-                        {v.plate},{" "}
-                        {Number(v.odometerKm).toLocaleString("en-US")} km
-                      </span>
-                      <span className="block text-xs font-bold opacity-90">
-                        Oil change due in{" "}
-                        {Number(v.oilKmRemaining ?? 0).toLocaleString("en-US")}{" "}
-                        km
-                      </span>
-                    </button>
-                  ))}
-                  {!adding && (
-                    <button
-                      type="button"
-                      onClick={() => setAdding(true)}
-                      className="cursor-pointer rounded-xl border border-dashed border-[#35507f] p-3 text-start text-[#38BDF8] hover:border-[#38BDF8]"
-                    >
-                      <span className="block text-sm font-extrabold">
-                        + Add new vehicle
-                      </span>
-                      <span className="block text-xs text-[#94A3B8]">
-                        Takes 20 seconds
-                      </span>
-                    </button>
-                  )}
-                </div>
-              )}
-              {errors.vehicle && <p className={errorText}>{errors.vehicle}</p>}
+            <VehicleSection
+              vehicles={vehicles}
+              selectedId={f.vehicleId}
+              error={errors.vehicle}
+              onSelect={(id) => set({ vehicleId: id })}
+              onCreated={vehicleCreated}
+            />
 
-              {adding && (
-                <div className="mt-3 space-y-3 rounded-xl border border-dashed border-[#35507f] p-4">
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    {nvField(
-                      "name",
-                      "Make and model",
-                      "Nissan Sunny",
-                      "English letters only, up to 100 characters.",
-                    )}
-                    {nvField("year", "Year", "2022", null, true)}
-                    {nvField(
-                      "plate",
-                      "Plate number",
-                      "ABC 1234",
-                      "One active car per plate on your account.",
-                    )}
-                    {nvField(
-                      "odometerKm",
-                      "Odometer (km)",
-                      "45000",
-                      null,
-                      true,
-                    )}
-                  </div>
-                  {nvErr.server && <p className={errorText}>{nvErr.server}</p>}
-                  <div className="flex justify-end gap-2.5">
-                    {vehicles.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setAdding(false);
-                          setNvErr({});
-                        }}
-                        className={ghostBtn}
-                      >
-                        Cancel
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={saveVehicle}
-                      disabled={nvSaving}
-                      className={primaryBtn}
-                    >
-                      {nvSaving ? "Saving..." : "Save vehicle"}
-                    </button>
-                  </div>
-                </div>
-              )}
-            </section>
+            <ServicesSection
+              services={services}
+              selectedIds={f.serviceIds}
+              vehicle={vehicle}
+              oilSoon={oilSoon}
+              problem={f.problem}
+              errors={errors}
+              onToggle={toggleService}
+              onProblem={(v) => set({ problem: v })}
+            />
 
-            {/* services */}
-            <section className={panel}>
-              <h4 className={panelTitle}>Services needed</h4>
-              <p className="mb-3 text-xs text-[#94A3B8]">
-                Pick one or more. The center confirms the final price after
-                inspection.
-              </p>
+            <DateTimeSection
+              branch={branch}
+              slots={slots}
+              days={days}
+              notice={notice}
+              form={f}
+              errors={errors}
+              moreDays={moreDays}
+              tooEarly={tooEarly}
+              onPickDay={(iso) => set({ date: iso, slot: "" })}
+              onPickSlot={(label) => set({ slot: label })}
+              onToggleMore={() => setMoreDays((v) => !v)}
+            />
 
-              {services.length === 0 ? (
-                <p className="text-sm text-[#94A3B8]">
-                  No services are available right now.
-                </p>
-              ) : (
-                <div className="space-y-2.5">
-                  {services.map((s) => {
-                    const active = f.serviceIds.includes(s._id);
-                    return (
-                      <button
-                        key={s._id}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => toggleService(s._id)}
-                        className={`${choice(active)} flex w-full items-center justify-between gap-4 px-4 py-3 text-start`}
-                      >
-                        <span>
-                          <span className="flex flex-wrap items-center gap-2 text-sm font-extrabold">
-                            {s.name}
-                            {oilSoon && wantsOil(s) && (
-                              <span
-                                className={`${pill} ${SKY} !py-0.5 text-[11px]`}
-                              >
-                                Recommended for {vehicle.name}
-                              </span>
-                            )}
-                          </span>
-                          <span
-                            className={`block text-xs ${active ? "text-white/80" : "text-[#94A3B8]"}`}
-                          >
-                            <span className="capitalize">{s.category}</span>
-                            {s.description ? `. ${s.description}` : ""}
-                          </span>
-                        </span>
-                        <span className="font-num shrink-0 text-sm font-black">
-                          {money(s.price)}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-              {errors.services && (
-                <p className={errorText}>{errors.services}</p>
-              )}
-
-              <label className="mt-4 block">
-                <span className="flex items-center justify-between">
-                  <span className={label}>Describe the problem (optional)</span>
-                  <span className="font-num text-[11px] text-[#94A3B8]">
-                    {f.problem.length}/200
-                  </span>
-                </span>
-                <textarea
-                  rows="3"
-                  value={f.problem}
-                  onChange={(e) => set({ problem: e.target.value })}
-                  placeholder="Anything we should know about your car?"
-                  className={`${input} resize-y`}
-                />
-                {errors.problem && (
-                  <span className={`${errorText} block`}>{errors.problem}</span>
-                )}
-              </label>
-            </section>
-
-            {/* date + time */}
-            <section className={panel}>
-              <h4 className={panelTitle}>Date and time</h4>
-              {!branch ? (
-                <p className="text-sm text-[#94A3B8]">Choose a branch first.</p>
-              ) : (
-                <>
-                  <p className="mb-3 text-xs text-[#94A3B8]">
-                    {notice > 0
-                      ? `This center needs ${notice} hours notice. `
-                      : ""}
-                    Open days come from the branch schedule.
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    {days.map((d) => {
-                      const closed = !(branch.days || []).includes(d.dow);
-                      const last = slots[slots.length - 1];
-                      const early =
-                        !closed && (!last || tooEarly(d.iso, last.minutes));
-                      return (
-                        <button
-                          key={d.iso}
-                          type="button"
-                          disabled={closed || early}
-                          aria-pressed={f.date === d.iso}
-                          onClick={() => set({ date: d.iso, slot: "" })}
-                          className={`${choice(f.date === d.iso)} font-num flex w-[68px] flex-col items-center px-2 py-2 text-xs font-bold`}
-                        >
-                          <span>{d.isToday ? "Today" : d.dow}</span>
-                          <span className="text-lg font-black">{d.day}</span>
-                          {(closed || early) && (
-                            <span className="text-[10px] font-semibold">
-                              {closed ? "Closed" : "Too soon"}
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
-                    <button
-                      type="button"
-                      onClick={() => setMoreDays((v) => !v)}
-                      className="w-[68px] cursor-pointer rounded-xl border border-[#243c63] bg-[#142037] text-xs font-bold text-[#94A3B8] hover:text-white"
-                    >
-                      {moreDays ? "Less" : "More"}
-                    </button>
-                  </div>
-                  {errors.date && <p className={errorText}>{errors.date}</p>}
-
-                  {f.date && (
-                    <>
-                      {slots.length === 0 ? (
-                        <p className="mt-3 text-sm text-amber-300">
-                          This branch has no bookable hours.
-                        </p>
-                      ) : (
-                        <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                          {slots.map((s) => (
-                            <button
-                              key={s.label}
-                              type="button"
-                              disabled={tooEarly(f.date, s.minutes)}
-                              aria-pressed={f.slot === s.label}
-                              onClick={() => set({ slot: s.label })}
-                              className={`${choice(f.slot === s.label)} font-num px-3 py-3 text-sm font-bold`}
-                            >
-                              {s.label}
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                      {errors.slot && (
-                        <p className={errorText}>{errors.slot}</p>
-                      )}
-                      <p className="mt-3 text-[11px] text-[#94A3B8]">
-                        Last slot starts at{" "}
-                        {slots.length ? slots[slots.length - 1].label : "-"};
-                        the branch closes at {fmtHour(branch.close)}. If the
-                        branch is full on this day, you’ll be told when you
-                        confirm.
-                      </p>
-                    </>
-                  )}
-                </>
-              )}
-            </section>
-
-            {/* contact */}
-            <section className={panel}>
-              <h4 className={panelTitle}>Contact</h4>
-              <label className="block">
-                <span className={label}>Mobile number</span>
-                <input
-                  value={f.phone}
-                  onChange={(e) => set({ phone: e.target.value })}
-                  inputMode="tel"
-                  placeholder="01012345678"
-                  className={input}
-                />
-                {errors.phone && (
-                  <span className={`${errorText} block`}>{errors.phone}</span>
-                )}
-              </label>
-            </section>
+            <ContactSection
+              phone={f.phone}
+              error={errors.phone}
+              onChange={(v) => set({ phone: v })}
+            />
           </div>
 
-          {/* summary */}
-          <aside className="lg:sticky lg:top-0 lg:self-start">
-            <div className="cb-summary space-y-3 rounded-2xl border border-[#38BDF8]/60 p-5">
-              <h4 className="text-base font-extrabold">Booking summary</h4>
-              <div>
-                <p className="text-sm font-bold leading-snug">{center.name}</p>
-                <p className="text-xs text-[#94A3B8]">
-                  {branch ? `${branch.name} branch` : "No branch selected"}
-                </p>
-              </div>
-              <div className="border-t border-[#243c63] pt-3 text-xs">
-                <p className="text-[#94A3B8]">Vehicle</p>
-                <p className="font-bold">
-                  {vehicle
-                    ? `${vehicle.name} (${vehicle.plate})`
-                    : "Not selected"}
-                </p>
-              </div>
-              <div className="text-xs">
-                <p className="text-[#94A3B8]">When</p>
-                <p className="font-bold">
-                  {apptAt ? fmtDateTime(apptAt) : "Not selected"}
-                </p>
-              </div>
-              <div className="space-y-1 border-t border-[#243c63] pt-3 text-xs">
-                {chosen.length === 0 ? (
-                  <p className="text-[#94A3B8]">No services selected</p>
-                ) : (
-                  chosen.map((s) => (
-                    <div key={s._id} className="flex justify-between gap-3">
-                      <span>{s.name}</span>
-                      <span className="font-num font-bold">
-                        {money(s.price)}
-                      </span>
-                    </div>
-                  ))
-                )}
-              </div>
-              <div className="flex items-baseline justify-between border-t border-[#243c63] pt-3">
-                <span className="text-xs font-bold text-[#94A3B8]">
-                  Estimated total
-                </span>
-                <span className="font-num text-xl font-black text-[#22D3EE]">
-                  {money(total)}
-                </span>
-              </div>
-
-              {settings && (
-                <>
-                  <span
-                    className={`${pill} inline-block ${settings.automaticConfirmation ? GREEN : "border-amber-500/40 bg-amber-500/10 text-amber-300"}`}
-                  >
-                    {settings.automaticConfirmation
-                      ? "Confirmed instantly"
-                      : "The center confirms your slot"}
-                  </span>
-                  <p className="text-[11px] leading-relaxed text-[#94A3B8]">
-                    {cancelNote}
-                    Final price is confirmed after inspection.
-                  </p>
-                </>
-              )}
-
-              {serverError && (
-                <p className="rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-xs font-bold text-red-300">
-                  {serverError}
-                </p>
-              )}
-              <button
-                type="submit"
-                disabled={submitting || center.branches.length === 0}
-                className={`${primaryBtn} w-full !py-3`}
-              >
-                {submitting ? "Sending..." : "Confirm booking"}
-              </button>
-              <button
-                type="button"
-                onClick={onClose}
-                className={`${ghostBtn} w-full !py-3`}
-              >
-                Cancel
-              </button>
-            </div>
-          </aside>
+          <BookingSummary
+            center={center}
+            branch={branch}
+            vehicle={vehicle}
+            apptAt={apptAt}
+            chosen={chosen}
+            total={total}
+            settings={settings}
+            cancelNote={cancellationNote(settings, apptAt)}
+            serverError={serverError}
+            submitting={submitting}
+            onClose={onClose}
+          />
         </form>
       </div>
     </div>

@@ -497,7 +497,7 @@ function VehicleRow({ vehicle, token, onUpdated, onRemoved }) {
       return setMessage(
         `Odometer must be at least ${fmtKm(vehicle.odometerKm)} km.`,
       );
-    run(
+    void run(
       "odometer",
       { method: "PATCH", body: { odometerKm: Number(km) } },
       done,
@@ -572,7 +572,7 @@ function VehicleRow({ vehicle, token, onUpdated, onRemoved }) {
 
         {confirmRemove ? (
           <span className="ms-auto flex items-center gap-2 text-xs font-bold text-[#94A3B8]">
-            Remove this car?
+            <span>Remove this car?</span>
             <button
               type="button"
               onClick={() =>
@@ -610,12 +610,31 @@ function VehicleRow({ vehicle, token, onUpdated, onRemoved }) {
 }
 
 /* =========================================================
-   Page
+   Page data
    ========================================================= */
-export default function Dashboard() {
-  const { token } = useAuth();
-  const navigate = useNavigate();
+async function loadCore(token) {
+  const [v, r, b] = await Promise.all([
+    request("/vehicles", { token }),
+    request("/reminders?status=pending&limit=100", { token }),
+    request("/bookings/my", { token }),
+  ]);
+  return {
+    vehicles: v.vehicles || [],
+    reminders: r.reminders || [],
+    bookings: b.bookings || [],
+  };
+}
 
+// optional card: stays hidden if the backend has no expense routes
+async function loadSpent(token) {
+  const s = await request("/expenses/statistics", { token });
+  const month = new Date().toISOString().slice(0, 7);
+  const thisMonth =
+    (s.monthly || []).find((m) => m.month === month)?.total || 0;
+  return { total: s.totalAmount || 0, thisMonth };
+}
+
+function useDashboardData(token) {
   const [status, setStatus] = useState("loading"); // loading | ready | error
   const [loadError, setLoadError] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
@@ -625,26 +644,17 @@ export default function Dashboard() {
   const [bookings, setBookings] = useState([]);
   const [spent, setSpent] = useState(null); // { total, thisMonth } or null
 
-  const [modal, setModal] = useState(""); // "vehicle" | "reminder" | ""
-  const [showAll, setShowAll] = useState(false);
-  const [reminderBusy, setReminderBusy] = useState("");
-  const [reminderError, setReminderError] = useState("");
-
   useEffect(() => {
     if (!token) return;
     let cancelled = false;
 
-    void (async () => {
+    async function load() {
       try {
-        const [v, r, b] = await Promise.all([
-          request("/vehicles", { token }),
-          request("/reminders?status=pending&limit=100", { token }),
-          request("/bookings/my", { token }),
-        ]);
+        const core = await loadCore(token);
         if (cancelled) return;
-        setVehicles(v.vehicles || []);
-        setReminders(r.reminders || []);
-        setBookings(b.bookings || []);
+        setVehicles(core.vehicles);
+        setReminders(core.reminders);
+        setBookings(core.bookings);
         setStatus("ready");
       } catch (e) {
         if (!cancelled) {
@@ -654,115 +664,64 @@ export default function Dashboard() {
         return;
       }
 
-      // optional card: stays hidden if the backend has no expense routes
       try {
-        const s = await request("/expenses/statistics", { token });
-        if (cancelled) return;
-        const month = new Date().toISOString().slice(0, 7);
-        const thisMonth =
-          (s.monthly || []).find((m) => m.month === month)?.total || 0;
-        setSpent({ total: s.totalAmount || 0, thisMonth });
+        const s = await loadSpent(token);
+        if (!cancelled) setSpent(s);
       } catch {
         /* ignore */
       }
-    })();
+    }
 
+    void load();
     return () => {
       cancelled = true;
     };
   }, [token, reloadKey]);
 
-  /* ---------- derived data ---------- */
-  const upcoming = bookings
-    .filter(
-      (b) =>
-        ["pending", "confirmed"].includes(b.status) &&
-        String(b.appointmentDate).slice(0, 10) >= todayISO(),
-    )
-    .sort(
-      (a, b) =>
-        String(a.appointmentDate).localeCompare(String(b.appointmentDate)) ||
-        slotMinutes(a.timeSlot) - slotMinutes(b.timeSlot),
-    );
-  const nextBooking = upcoming[0];
-
-  const oilDue = vehicles.filter((v) => oilInfo(v).hot).length;
-  const overdue = reminders.filter((r) => daysFromToday(r.dueDate) < 0).length;
-  const attention = oilDue + overdue;
-
-  const vehicleName = (id) =>
-    vehicles.find((v) => v._id === id)?.name || "Removed vehicle";
-  const shownReminders = showAll
-    ? reminders
-    : reminders.slice(0, VISIBLE_REMINDERS);
-
-  /* ---------- handlers ---------- */
-  const goBook = () => navigate("/Owner/Centers_and_Booking");
-
-  const replaceVehicle = (u) =>
-    setVehicles((l) => l.map((v) => (v._id === u._id ? u : v)));
-  const removeVehicle = (id) =>
-    setVehicles((l) => l.filter((v) => v._id !== id));
-
-  async function reminderAction(id, path, method) {
-    setReminderBusy(id);
-    setReminderError("");
-    try {
-      await request(`/reminders/${id}${path}`, { method, token });
-      setReminders((l) => l.filter((r) => r._id !== id));
-    } catch (e) {
-      setReminderError(e.message);
-    } finally {
-      setReminderBusy("");
-    }
-  }
-
-  const addReminder = (r) => {
-    setReminders((l) =>
-      [...l, r].sort((a, b) =>
-        String(a.dueDate).localeCompare(String(b.dueDate)),
-      ),
-    );
-    setModal("");
-  };
-  const addVehicle = (v) => {
-    setVehicles((l) => [v, ...l]);
-    setModal("");
-  };
   const retry = () => {
     setStatus("loading");
     setLoadError("");
     setReloadKey((n) => n + 1);
   };
 
-  /* ---------- render ---------- */
-  if (status === "loading") {
-    return (
-      <div
-        className={`${card} py-16 text-center text-sm font-semibold text-[#94A3B8]`}
-      >
-        Loading your dashboard...
-      </div>
-    );
-  }
+  return {
+    status,
+    loadError,
+    retry,
+    vehicles,
+    setVehicles,
+    reminders,
+    setReminders,
+    bookings,
+    spent,
+  };
+}
 
-  if (status === "error") {
-    return (
-      <div className="rounded-[26px] border border-red-500/40 bg-red-500/10 py-12 text-center text-red-300">
-        <p className="text-lg font-bold">Could not load your dashboard</p>
-        <p className="mt-1 text-sm">{loadError}</p>
-        <button type="button" onClick={retry} className={`${ghostBtn} mt-5`}>
-          Try again
-        </button>
-      </div>
+function upcomingBookings(bookings) {
+  const today = todayISO();
+  return bookings
+    .filter(
+      (b) =>
+        ["pending", "confirmed"].includes(b.status) &&
+        String(b.appointmentDate).slice(0, 10) >= today,
+    )
+    .sort(
+      (a, b) =>
+        String(a.appointmentDate).localeCompare(String(b.appointmentDate)) ||
+        slotMinutes(a.timeSlot) - slotMinutes(b.timeSlot),
     );
-  }
+}
+
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+function buildKpis({ vehicles, nextBooking, spent, oilDue, overdue }) {
+  const attention = oilDue + overdue;
 
   const kpis = [
     {
       label: "Active garage",
       icon: "🚘",
-      value: `${vehicles.length} ${vehicles.length === 1 ? "car" : "cars"}`,
+      value: plural(vehicles.length, "car", "cars"),
       sub: vehicles.map((v) => v.name).join(", ") || "No cars yet",
     },
     {
@@ -776,28 +735,355 @@ export default function Dashboard() {
         : "No upcoming appointments",
       small: true,
     },
-    ...(spent
-      ? [
-          {
-            label: "Spent this month",
-            icon: "🧾",
-            value: money(spent.thisMonth),
-            sub: `${money(spent.total)} in total`,
-          },
-        ]
-      : []),
-    {
-      label: "Needs attention",
-      icon: "🔔",
-      value: `${attention} ${attention === 1 ? "item" : "items"}`,
-      sub: `${oilDue} oil change, ${overdue} overdue reminder`,
-      accent: attention > 0,
-    },
   ];
+
+  if (spent) {
+    kpis.push({
+      label: "Spent this month",
+      icon: "🧾",
+      value: money(spent.thisMonth),
+      sub: `${money(spent.total)} in total`,
+    });
+  }
+
+  kpis.push({
+    label: "Needs attention",
+    icon: "🔔",
+    value: plural(attention, "item", "items"),
+    sub: `${oilDue} oil change, ${overdue} overdue reminder`,
+    accent: attention > 0,
+  });
+
+  return kpis;
+}
+
+/* =========================================================
+   Page pieces
+   ========================================================= */
+function LoadingState() {
+  return (
+    <div
+      className={`${card} py-16 text-center text-sm font-semibold text-[#94A3B8]`}
+    >
+      Loading your dashboard...
+    </div>
+  );
+}
+
+function ErrorState({ message, onRetry }) {
+  return (
+    <div className="rounded-[26px] border border-red-500/40 bg-red-500/10 py-12 text-center text-red-300">
+      <p className="text-lg font-bold">Could not load your dashboard</p>
+      <p className="mt-1 text-sm">{message}</p>
+      <button type="button" onClick={onRetry} className={`${ghostBtn} mt-5`}>
+        Try again
+      </button>
+    </div>
+  );
+}
+
+function KpiCards({ kpis }) {
+  return (
+    <section
+      aria-label="Summary"
+      className="mb-[35px] grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-[repeat(auto-fit,minmax(230px,1fr))]"
+    >
+      {kpis.map((k) => (
+        <div
+          key={k.label}
+          className="flex items-center gap-5 rounded-[22px] border border-[#243c63] bg-[#142037] px-6 py-7 transition duration-200 hover:-translate-y-0.5 hover:border-[#38BDF8]"
+        >
+          <div
+            aria-hidden="true"
+            className="grid h-[60px] w-[60px] flex-none place-items-center rounded-2xl border border-[rgba(56,189,248,0.25)] bg-[rgba(56,189,248,0.12)] text-[28px]"
+          >
+            {k.icon}
+          </div>
+          <div className="min-w-0">
+            <small className="block text-sm font-bold text-[#94A3B8]">
+              {k.label}
+            </small>
+            <b
+              className={`${HEAD} mt-1 block font-black leading-tight ${k.small ? "text-xl" : "text-[26px]"} ${k.accent ? "text-[#FBBF24]" : "text-[#22D3EE]"}`}
+            >
+              {k.value}
+            </b>
+            <span className="mt-0.5 block truncate text-xs text-[#94A3B8]">
+              {k.sub}
+            </span>
+          </div>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+function VehiclesPanel({
+  vehicles,
+  token,
+  onAdd,
+  onBook,
+  onUpdated,
+  onRemoved,
+}) {
+  return (
+    <section className={`${card} px-7 pb-7 pt-8`}>
+      <div className="mb-6 flex items-center justify-between gap-3">
+        <h2 className={`${HEAD} text-2xl font-extrabold tracking-tight`}>
+          Your vehicles
+        </h2>
+        <button type="button" onClick={onBook} className={primaryBtn}>
+          Book a service
+        </button>
+      </div>
+      {vehicles.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-[#35507f] p-8 text-center">
+          <p className="text-sm text-[#94A3B8]">
+            You have no vehicles yet. Add your first car to track its oil
+            changes and book services.
+          </p>
+          <button
+            type="button"
+            onClick={onAdd}
+            className={`${primaryBtn} mt-4`}
+          >
+            Add vehicle
+          </button>
+        </div>
+      ) : (
+        <div className="space-y-5">
+          {vehicles.map((v) => (
+            <VehicleRow
+              key={v._id}
+              vehicle={v}
+              token={token}
+              onUpdated={onUpdated}
+              onRemoved={onRemoved}
+            />
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function ReminderItem({ reminder, vehicleName, busy, onDone, onDelete }) {
+  const days = daysFromToday(reminder.dueDate);
+  const badge = reminderBadge(days);
+  return (
+    <li className="flex items-center gap-3 py-3">
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-[15px] font-extrabold">{reminder.title}</p>
+        <p className="truncate text-xs text-[#94A3B8]">
+          {vehicleName}, {days < 0 ? "was due" : "due"}{" "}
+          {formatDate(reminder.dueDate)}
+        </p>
+      </div>
+      <span className={`${pill} ${badge.style}`}>{badge.text}</span>
+      <button
+        type="button"
+        onClick={onDone}
+        disabled={busy}
+        className={ghostBtn}
+      >
+        Done
+      </button>
+      <button
+        type="button"
+        onClick={onDelete}
+        disabled={busy}
+        aria-label={`Delete reminder ${reminder.title}`}
+        className="cursor-pointer text-sm font-bold text-[#94A3B8] hover:text-red-400 disabled:opacity-60"
+      >
+        ✕
+      </button>
+    </li>
+  );
+}
+
+function RemindersPanel({ reminders, setReminders, vehicles, token, onAdd }) {
+  const [showAll, setShowAll] = useState(false);
+  const [busyId, setBusyId] = useState("");
+  const [error, setError] = useState("");
+
+  const shown = showAll ? reminders : reminders.slice(0, VISIBLE_REMINDERS);
+  const vehicleName = (id) =>
+    vehicles.find((v) => v._id === id)?.name || "Removed vehicle";
+
+  async function act(id, path, method) {
+    setBusyId(id);
+    setError("");
+    try {
+      await request(`/reminders/${id}${path}`, { method, token });
+      setReminders((l) => l.filter((r) => r._id !== id));
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusyId("");
+    }
+  }
+
+  return (
+    <section className={`${card} px-6 py-6`}>
+      <div className="mb-4 flex items-center justify-between gap-3">
+        <h2 className={`${HEAD} text-2xl font-extrabold tracking-tight`}>
+          Reminders
+        </h2>
+        <button type="button" onClick={onAdd} className={ghostBtn}>
+          Add reminder
+        </button>
+      </div>
+
+      {reminders.length === 0 ? (
+        <p className="text-sm text-[#94A3B8]">
+          Nothing to remember right now. Add a reminder for oil, tires, brakes
+          and more.
+        </p>
+      ) : (
+        <ul className="divide-y divide-[#243c63]">
+          {shown.map((r) => (
+            <ReminderItem
+              key={r._id}
+              reminder={r}
+              vehicleName={vehicleName(r.vehicle)}
+              busy={busyId === r._id}
+              onDone={() => act(r._id, "/complete", "PATCH")}
+              onDelete={() => act(r._id, "", "DELETE")}
+            />
+          ))}
+        </ul>
+      )}
+
+      {error && <p className={errorText}>{error}</p>}
+
+      {reminders.length > VISIBLE_REMINDERS && (
+        <button
+          type="button"
+          onClick={() => setShowAll((v) => !v)}
+          className="mt-3 cursor-pointer text-xs font-bold text-[#38BDF8] hover:underline"
+        >
+          {showAll ? "Show fewer" : `Show all ${reminders.length} reminders`}
+        </button>
+      )}
+    </section>
+  );
+}
+
+function bookingTitle(b) {
+  const services =
+    (b.services || []).map((s) => s.name).join(", ") || "Service visit";
+  return b.vehicle?.name ? `${services}, ${b.vehicle.name}` : services;
+}
+
+function bookingWhen(b) {
+  const day = formatDate(b.appointmentDate, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+  });
+  const center = b.center?.name ? `, ${b.center.name}` : "";
+  const branch = b.branch?.name ? ` (${b.branch.name} branch)` : "";
+  return `${day} at ${b.timeSlot}${center}${branch}`;
+}
+
+function NextBookingDetails({ booking }) {
+  return (
+    <>
+      <p className="text-lg font-extrabold">{bookingTitle(booking)}</p>
+      <p className="mt-1 text-sm text-[#94A3B8]">{bookingWhen(booking)}</p>
+      {booking.referenceNumber && (
+        <p className="font-num mt-1 text-xs text-[#94A3B8]">
+          Ref {booking.referenceNumber}
+        </p>
+      )}
+    </>
+  );
+}
+
+function NextAppointmentPanel({ nextBooking, upcomingCount }) {
+  return (
+    <section className={`${card} px-6 py-6`}>
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <h2 className={`${HEAD} text-2xl font-extrabold tracking-tight`}>
+          Next appointment
+        </h2>
+        {nextBooking && (
+          <span
+            className={`${pill} uppercase tracking-wider ${nextBooking.status === "confirmed" ? SKY : AMBER}`}
+          >
+            {nextBooking.status}
+          </span>
+        )}
+      </div>
+
+      {nextBooking ? (
+        <NextBookingDetails booking={nextBooking} />
+      ) : (
+        <p className="text-sm text-[#94A3B8]">
+          You have no upcoming appointments.
+        </p>
+      )}
+
+      <div className="mt-4">
+        <Link
+          to="/Owner/Appointment"
+          className={`${ghostBtn} inline-block no-underline`}
+        >
+          All appointments
+          {upcomingCount > 1 ? ` (${upcomingCount} upcoming)` : ""}
+        </Link>
+      </div>
+    </section>
+  );
+}
+
+/* =========================================================
+   Page
+   ========================================================= */
+export default function Dashboard() {
+  const { token } = useAuth();
+  const navigate = useNavigate();
+  const data = useDashboardData(token);
+  const { vehicles, setVehicles, reminders, setReminders } = data;
+  const [modal, setModal] = useState(""); // "vehicle" | "reminder" | ""
+
+  if (data.status === "loading") return <LoadingState />;
+  if (data.status === "error") {
+    return <ErrorState message={data.loadError} onRetry={data.retry} />;
+  }
+
+  const upcoming = upcomingBookings(data.bookings);
+  const nextBooking = upcoming[0];
+  const oilDue = vehicles.filter((v) => oilInfo(v).hot).length;
+  const overdue = reminders.filter((r) => daysFromToday(r.dueDate) < 0).length;
+  const kpis = buildKpis({
+    vehicles,
+    nextBooking,
+    spent: data.spent,
+    oilDue,
+    overdue,
+  });
+
+  const closeModal = () => setModal("");
+  const replaceVehicle = (u) =>
+    setVehicles((l) => l.map((v) => (v._id === u._id ? u : v)));
+  const removeVehicle = (id) =>
+    setVehicles((l) => l.filter((v) => v._id !== id));
+  const addVehicle = (v) => {
+    setVehicles((l) => [v, ...l]);
+    closeModal();
+  };
+  const addReminder = (r) => {
+    setReminders((l) =>
+      [...l, r].sort((a, b) =>
+        String(a.dueDate).localeCompare(String(b.dueDate)),
+      ),
+    );
+    closeModal();
+  };
 
   return (
     <>
-      {/* toolbar */}
       <div className="mb-5 flex justify-end">
         <button
           type="button"
@@ -808,226 +1094,36 @@ export default function Dashboard() {
         </button>
       </div>
 
-      {/* KPI cards */}
-      <section
-        aria-label="Summary"
-        className="mb-[35px] grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-[repeat(auto-fit,minmax(230px,1fr))]"
-      >
-        {kpis.map((k) => (
-          <div
-            key={k.label}
-            className="flex items-center gap-5 rounded-[22px] border border-[#243c63] bg-[#142037] px-6 py-7 transition duration-200 hover:-translate-y-0.5 hover:border-[#38BDF8]"
-          >
-            <div
-              aria-hidden="true"
-              className="grid h-[60px] w-[60px] flex-none place-items-center rounded-2xl border border-[rgba(56,189,248,0.25)] bg-[rgba(56,189,248,0.12)] text-[28px]"
-            >
-              {k.icon}
-            </div>
-            <div className="min-w-0">
-              <small className="block text-sm font-bold text-[#94A3B8]">
-                {k.label}
-              </small>
-              <b
-                className={`${HEAD} mt-1 block font-black leading-tight ${k.small ? "text-xl" : "text-[26px]"} ${k.accent ? "text-[#FBBF24]" : "text-[#22D3EE]"}`}
-              >
-                {k.value}
-              </b>
-              <span className="mt-0.5 block truncate text-xs text-[#94A3B8]">
-                {k.sub}
-              </span>
-            </div>
-          </div>
-        ))}
-      </section>
+      <KpiCards kpis={kpis} />
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-        {/* Vehicles */}
-        <section className={`${card} px-7 pb-7 pt-8`}>
-          <div className="mb-6 flex items-center justify-between gap-3">
-            <h2 className={`${HEAD} text-2xl font-extrabold tracking-tight`}>
-              Your vehicles
-            </h2>
-            <button type="button" onClick={goBook} className={primaryBtn}>
-              Book a service
-            </button>
-          </div>
-          {vehicles.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-[#35507f] p-8 text-center">
-              <p className="text-sm text-[#94A3B8]">
-                You have no vehicles yet. Add your first car to track its oil
-                changes and book services.
-              </p>
-              <button
-                type="button"
-                onClick={() => setModal("vehicle")}
-                className={`${primaryBtn} mt-4`}
-              >
-                Add vehicle
-              </button>
-            </div>
-          ) : (
-            <div className="space-y-5">
-              {vehicles.map((v) => (
-                <VehicleRow
-                  key={v._id}
-                  vehicle={v}
-                  token={token}
-                  onUpdated={replaceVehicle}
-                  onRemoved={removeVehicle}
-                />
-              ))}
-            </div>
-          )}
-        </section>
-
+        <VehiclesPanel
+          vehicles={vehicles}
+          token={token}
+          onAdd={() => setModal("vehicle")}
+          onBook={() => navigate("/Owner/Centers_and_Booking")}
+          onUpdated={replaceVehicle}
+          onRemoved={removeVehicle}
+        />
         <div className="space-y-6">
-          {/* Reminders */}
-          <section className={`${card} px-6 py-6`}>
-            <div className="mb-4 flex items-center justify-between gap-3">
-              <h2 className={`${HEAD} text-2xl font-extrabold tracking-tight`}>
-                Reminders
-              </h2>
-              <button
-                type="button"
-                onClick={() => setModal("reminder")}
-                className={ghostBtn}
-              >
-                Add reminder
-              </button>
-            </div>
-
-            {reminders.length === 0 ? (
-              <p className="text-sm text-[#94A3B8]">
-                Nothing to remember right now. Add a reminder for oil, tires,
-                brakes and more.
-              </p>
-            ) : (
-              <ul className="divide-y divide-[#243c63]">
-                {shownReminders.map((r) => {
-                  const days = daysFromToday(r.dueDate);
-                  const badge = reminderBadge(days);
-                  return (
-                    <li key={r._id} className="flex items-center gap-3 py-3">
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-[15px] font-extrabold">
-                          {r.title}
-                        </p>
-                        <p className="truncate text-xs text-[#94A3B8]">
-                          {vehicleName(r.vehicle)},{" "}
-                          {days < 0 ? "was due" : "due"} {formatDate(r.dueDate)}
-                        </p>
-                      </div>
-                      <span className={`${pill} ${badge.style}`}>
-                        {badge.text}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          reminderAction(r._id, "/complete", "PATCH")
-                        }
-                        disabled={reminderBusy === r._id}
-                        className={ghostBtn}
-                      >
-                        Done
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => reminderAction(r._id, "", "DELETE")}
-                        disabled={reminderBusy === r._id}
-                        aria-label={`Delete reminder ${r.title}`}
-                        className="cursor-pointer text-sm font-bold text-[#94A3B8] hover:text-red-400 disabled:opacity-60"
-                      >
-                        ✕
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-
-            {reminderError && <p className={errorText}>{reminderError}</p>}
-
-            {reminders.length > VISIBLE_REMINDERS && (
-              <button
-                type="button"
-                onClick={() => setShowAll((v) => !v)}
-                className="mt-3 cursor-pointer text-xs font-bold text-[#38BDF8] hover:underline"
-              >
-                {showAll
-                  ? "Show fewer"
-                  : `Show all ${reminders.length} reminders`}
-              </button>
-            )}
-          </section>
-
-          {/* Next appointment (no Book a service button here) */}
-          <section className={`${card} px-6 py-6`}>
-            <div className="mb-3 flex items-center justify-between gap-3">
-              <h2 className={`${HEAD} text-2xl font-extrabold tracking-tight`}>
-                Next appointment
-              </h2>
-              {nextBooking && (
-                <span
-                  className={`${pill} uppercase tracking-wider ${nextBooking.status === "confirmed" ? SKY : AMBER}`}
-                >
-                  {nextBooking.status}
-                </span>
-              )}
-            </div>
-
-            {nextBooking ? (
-              <>
-                <p className="text-lg font-extrabold">
-                  {(nextBooking.services || []).map((s) => s.name).join(", ") ||
-                    "Service visit"}
-                  {nextBooking.vehicle?.name
-                    ? `, ${nextBooking.vehicle.name}`
-                    : ""}
-                </p>
-                <p className="mt-1 text-sm text-[#94A3B8]">
-                  {formatDate(nextBooking.appointmentDate, {
-                    weekday: "short",
-                    month: "short",
-                    day: "numeric",
-                  })}{" "}
-                  at {nextBooking.timeSlot}
-                  {nextBooking.center?.name
-                    ? `, ${nextBooking.center.name}`
-                    : ""}
-                  {nextBooking.branch?.name
-                    ? ` (${nextBooking.branch.name} branch)`
-                    : ""}
-                </p>
-                {nextBooking.referenceNumber && (
-                  <p className="font-num mt-1 text-xs text-[#94A3B8]">
-                    Ref {nextBooking.referenceNumber}
-                  </p>
-                )}
-              </>
-            ) : (
-              <p className="text-sm text-[#94A3B8]">
-                You have no upcoming appointments.
-              </p>
-            )}
-
-            <div className="mt-4">
-              <Link
-                to="/Owner/Appointment"
-                className={`${ghostBtn} inline-block no-underline`}
-              >
-                All appointments
-                {upcoming.length > 1 ? ` (${upcoming.length} upcoming)` : ""}
-              </Link>
-            </div>
-          </section>
+          <RemindersPanel
+            reminders={reminders}
+            setReminders={setReminders}
+            vehicles={vehicles}
+            token={token}
+            onAdd={() => setModal("reminder")}
+          />
+          <NextAppointmentPanel
+            nextBooking={nextBooking}
+            upcomingCount={upcoming.length}
+          />
         </div>
       </div>
 
       {modal === "vehicle" && (
         <AddVehicleModal
           token={token}
-          onClose={() => setModal("")}
+          onClose={closeModal}
           onCreated={addVehicle}
         />
       )}
@@ -1035,7 +1131,7 @@ export default function Dashboard() {
         <AddReminderModal
           token={token}
           vehicles={vehicles}
-          onClose={() => setModal("")}
+          onClose={closeModal}
           onCreated={addReminder}
         />
       )}
