@@ -6,8 +6,8 @@ import { ArrowRotateLeft, Check, Pencil, TrashBin, Wrench, Xmark } from "@gravit
 // onDelete(id), onCancelDelete().
 function StatusPill({ isActive }) {
   const style = isActive
-    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
-    : "border-slate-500/30 bg-slate-500/10 text-slate-400";
+    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+    : "border-slate-500/30 bg-slate-500/10 text-[#5C748E] dark:text-slate-400";
 
   return (
     <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${style}`}>
@@ -18,16 +18,16 @@ function StatusPill({ isActive }) {
 
 function ServiceItem({ service, busy, confirming, onEdit, onToggle, onDelete, onCancelDelete }) {
   return (
-    <li className="rounded-xl border border-[#223457]/70 bg-[#14274a] px-3.5 py-3 transition-colors hover:border-[#2d4470]">
+    <li className="rounded-xl border border-[#D7E2F0] dark:border-[#223457]/70 bg-[#F4F8FD] dark:bg-[#14274a] px-3.5 py-3 transition-colors hover:border-[#B6CBE3] dark:hover:border-[#2d4470]">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         {service.image ? (
           <img
             src={service.image}
             alt=""
-            className="size-12 shrink-0 rounded-lg border border-[#223457] object-cover sm:size-14"
+            className="size-12 shrink-0 rounded-lg border border-[#D7E2F0] dark:border-[#223457] object-cover sm:size-14"
           />
         ) : (
-          <span className="grid size-12 shrink-0 place-items-center rounded-lg border border-[#223457] bg-[#0f2a4a] text-sky-400 sm:size-14">
+          <span className="grid size-12 shrink-0 place-items-center rounded-lg border border-[#D7E2F0] dark:border-[#223457] bg-[#EAF1FA] dark:bg-[#0f2a4a] text-[#0B6BCB] dark:text-sky-400 sm:size-14">
             <Wrench width={18} height={18} aria-hidden="true" />
           </span>
         )}
@@ -37,12 +37,12 @@ function ServiceItem({ service, busy, confirming, onEdit, onToggle, onDelete, on
             <span className="text-sm font-bold" dir="auto">
               {service.name}
             </span>
-            <span className="rounded-full border border-[#223457] px-2 py-0.5 text-[10px] font-semibold tracking-wider text-slate-300 uppercase">
+            <span className="rounded-full border border-[#D7E2F0] dark:border-[#223457] px-2 py-0.5 text-[10px] font-semibold tracking-wider text-[#1F3A5F] dark:text-slate-300 uppercase">
               {service.category}
             </span>
             <StatusPill isActive={service.isActive} />
           </div>
-          <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-slate-400" dir="auto">
+          <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-[#5C748E] dark:text-slate-400" dir="auto">
             {service.description}
           </p>
           <p className="mt-1 text-sm font-semibold text-sky-300 tabular-nums">
@@ -71,7 +71,7 @@ function ServiceItem({ service, busy, confirming, onEdit, onToggle, onDelete, on
 
       {confirming && (
         <div className="mt-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2.5">
-          <p className="text-xs text-red-200" dir="auto">
+          <p className="text-xs text-red-700 dark:text-red-200" dir="auto">
             Delete “{service.name}”? Its incident reports are deleted with it. This cannot be undone.
           </p>
           <div className="mt-2 flex items-center gap-2">

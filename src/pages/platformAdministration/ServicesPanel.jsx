@@ -159,7 +159,7 @@ function ServicesPanel() {
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             placeholder="Search by name, description or category"
-            className="min-w-0 flex-1 rounded-lg border border-[#223457] bg-[#0b1426] px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-sky-400"
+            className="min-w-0 flex-1 rounded-lg border border-[#D7E2F0] dark:border-[#223457] bg-white dark:bg-[#0b1426] px-3 py-2 text-sm text-[#0F2744] dark:text-slate-100 outline-none placeholder:text-slate-500 focus:border-[#0B6BCB] dark:focus:border-sky-400"
           />
           <Button size="sm" variant="tertiary" type="submit" className="shrink-0">
             <Magnifier width={14} height={14} aria-hidden="true" /> Search
@@ -171,19 +171,19 @@ function ServicesPanel() {
       </div>
 
       {notice && (
-        <output className="mb-3 block text-sm text-slate-400">
+        <output className="mb-3 block text-sm text-[#5C748E] dark:text-slate-400">
           {notice}
         </output>
       )}
 
       {loading && (
-        <output className="flex items-center gap-2 text-sm text-slate-400">
+        <output className="flex items-center gap-2 text-sm text-[#5C748E] dark:text-slate-400">
           <Spinner size="sm" /> Loading services…
         </output>
       )}
 
       {!loading && error && (
-        <div className="flex flex-wrap items-center gap-3 text-sm text-red-400" role="alert">
+        <div className="flex flex-wrap items-center gap-3 text-sm text-red-600 dark:text-red-400" role="alert">
           {error}
           <Button size="sm" variant="tertiary" onPress={reload}>
             Retry
@@ -192,11 +192,11 @@ function ServicesPanel() {
       )}
 
       {!loading && !error && services.length === 0 && (
-        <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-[#223457] px-4 py-8 text-center">
-          <p className="text-sm font-semibold text-slate-300">
+        <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-[#D7E2F0] dark:border-[#223457] px-4 py-8 text-center">
+          <p className="text-sm font-semibold text-[#1F3A5F] dark:text-slate-300">
             {query ? `No services match “${query}”` : "No services yet"}
           </p>
-          <p className="max-w-[320px] text-xs text-slate-400">
+          <p className="max-w-[320px] text-xs text-[#5C748E] dark:text-slate-400">
             {query
               ? "Try a shorter word, or clear the search to see the whole catalog."
               : "Services you add here appear in the public catalog for customers to book."}
@@ -225,7 +225,7 @@ function ServicesPanel() {
               />
             ))}
           </ul>
-          <p className="mt-3 text-xs text-slate-500 tabular-nums">
+          <p className="mt-3 text-xs text-[#7C93AC] dark:text-slate-500 tabular-nums">
             Showing {services.length} of {total} services.
           </p>
         </>

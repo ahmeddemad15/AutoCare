@@ -5,8 +5,8 @@ import { formatDateTime } from "./adminApi";
 function StatusPill({ status }) {
   const style =
     status === "resolved"
-      ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
-      : "border-amber-500/30 bg-amber-500/10 text-amber-400";
+      ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+      : "border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400";
 
   return (
     <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${style}`}>
@@ -34,13 +34,13 @@ function ReportItem({
   onConfirmResolve,
 }) {
   return (
-    <li className="rounded-xl border border-[#223457]/70 bg-[#14274a] px-3.5 py-3 transition-colors hover:border-[#2d4470]">
+    <li className="rounded-xl border border-[#D7E2F0] dark:border-[#223457]/70 bg-[#F4F8FD] dark:bg-[#14274a] px-3.5 py-3 transition-colors hover:border-[#B6CBE3] dark:hover:border-[#2d4470]">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <p className="min-w-0 break-words text-sm font-bold" dir="auto">
             {report.serviceName}
           </p>
-          <span className="shrink-0 rounded-full border border-[#223457] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-300">
+          <span className="shrink-0 rounded-full border border-[#D7E2F0] dark:border-[#223457] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#1F3A5F] dark:text-slate-300">
             {report.serviceCategory || "service"}
           </span>
         </div>
@@ -56,18 +56,18 @@ function ReportItem({
       </div>
 
       <p
-        className="mt-2 w-full whitespace-pre-wrap break-words text-xs leading-relaxed text-slate-300"
+        className="mt-2 w-full whitespace-pre-wrap break-words text-xs leading-relaxed text-[#1F3A5F] dark:text-slate-300"
         dir="auto"
       >
         {report.reason}
       </p>
 
-      <p className="mt-1.5 text-xs text-slate-500">
+      <p className="mt-1.5 text-xs text-[#7C93AC] dark:text-slate-500">
         {report.reportedBy} · {formatDateTime(report.createdAt)}
       </p>
 
       {report.status === "resolved" && (
-        <p className="mt-2 rounded-lg border border-emerald-500/20 bg-emerald-500/5 px-3 py-2 text-xs text-emerald-200" dir="auto">
+        <p className="mt-2 rounded-lg border border-emerald-500/20 bg-emerald-500/5 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-200" dir="auto">
           Resolved{report.resolvedBy ? ` by ${report.resolvedBy}` : ""} ·{" "}
           {formatDateTime(report.resolvedAt)}
           {report.resolutionNote ? ` — ${report.resolutionNote}` : ""}
@@ -75,8 +75,8 @@ function ReportItem({
       )}
 
       {resolving && (
-        <div className="mt-3 rounded-lg border border-[#223457] bg-[#0f2a4a] px-3 py-2.5">
-          <label htmlFor={`report-note-${report.id}`} className="mb-1.5 block text-xs font-semibold text-slate-300">
+        <div className="mt-3 rounded-lg border border-[#D7E2F0] dark:border-[#223457] bg-[#EAF1FA] dark:bg-[#0f2a4a] px-3 py-2.5">
+          <label htmlFor={`report-note-${report.id}`} className="mb-1.5 block text-xs font-semibold text-[#1F3A5F] dark:text-slate-300">
             Resolution note (optional)
           </label>
           <textarea
@@ -85,7 +85,7 @@ function ReportItem({
             value={note}
             onChange={(event) => onNoteChange(event.target.value)}
             placeholder="What did you do about it?"
-            className="w-full rounded-lg border border-[#223457] bg-[#0b1426] px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-sky-400"
+            className="w-full rounded-lg border border-[#D7E2F0] dark:border-[#223457] bg-white dark:bg-[#0b1426] px-3 py-2 text-sm text-[#0F2744] dark:text-slate-100 outline-none placeholder:text-slate-500 focus:border-[#0B6BCB] dark:focus:border-sky-400"
             dir="auto"
           />
           <div className="mt-2 flex gap-2">
