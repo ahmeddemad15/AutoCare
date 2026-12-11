@@ -73,7 +73,7 @@ const Appointment = () => {
   }, []);
 
   useEffect(() => {
-    fetchData();
+    void fetchData();
   }, [fetchData]);
 
   const capitalize = (str = "") =>
@@ -144,7 +144,7 @@ const Appointment = () => {
       }
 
       setIsRateOpen(false);
-      fetchData();
+      await fetchData();
     } catch (err) {
       setApiError(err.message);
     } finally {
@@ -160,7 +160,7 @@ const Appointment = () => {
         headers: getAuthHeaders(),
       });
       if (res.ok) {
-        fetchData();
+        await fetchData();
       }
     } catch (err) {
       console.error(err);
@@ -229,6 +229,188 @@ const Appointment = () => {
     { key: "Rejected", label: `Rejected ${rejectedCount}` },
   ];
 
+  const renderBookingsList = () => {
+    if (loading) {
+      return (
+        <div className="bg-[#142037] border border-[#243c63] rounded-2xl p-10 text-center text-sm font-semibold text-[#94A3B8]">
+          Loading appointments...
+        </div>
+      );
+    }
+
+    if (filteredBookings.length === 0) {
+      return (
+        <div className="bg-[#142037] border border-[#243c63] rounded-2xl p-10 text-center text-sm font-semibold text-[#94A3B8]">
+          No appointments found.
+        </div>
+      );
+    }
+
+    return filteredBookings.map((booking) => {
+      const centerName = booking.center?.name || "Service Center";
+      const branchName = booking.branch?.name || "";
+      const servicesText = formatServicesText(booking.services);
+      const vehicleName = booking.vehicle?.name || "Vehicle";
+      const plate = booking.vehicle?.plate || "";
+      const refNumber = booking.referenceNumber || "";
+      const paidOrEstimated =
+        booking.finalAmountPaid ?? booking.estimatedTotal ?? 0;
+
+      return (
+        <div
+          key={booking._id}
+          className="bg-[#142037] border border-[#243c63] hover:border-[#38BDF8] transition-all rounded-2xl p-5 md:p-6"
+        >
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h3 className="text-lg font-extrabold text-[#F0F9FF]">
+                  {centerName}
+                </h3>
+                <span
+                  className={`inline-flex items-center px-3 py-0.5 text-[11px] font-extrabold rounded-full ${
+                    statusStyles[booking.status] ||
+                    "bg-[#1e2f4d] text-[#94A3B8] border border-[#243c63]"
+                  }`}
+                >
+                  {capitalize(booking.status)}
+                </span>
+              </div>
+
+              <p className="text-sm text-[#94A3B8]">
+                {servicesText}
+                {branchName ? `, ${branchName}` : ""}. Vehicle:{" "}
+                <span className="font-bold text-[#F0F9FF]">{vehicleName}</span>
+                {plate ? ` (${plate})` : ""}
+                {refNumber ? `. Ref ${refNumber}` : ""}
+              </p>
+
+              {booking.status === "completed" && (
+                <p className="text-xs text-[#94A3B8]">
+                  Paid {Number(paidOrEstimated).toLocaleString()} EGP.
+                </p>
+              )}
+
+              {booking.status === "confirmed" && (
+                <p className="text-xs text-[#94A3B8]">
+                  Estimated{" "}
+                  {Number(booking.estimatedTotal || 0).toLocaleString()} EGP.
+                </p>
+              )}
+
+              {booking.status === "pending" && (
+                <p className="text-xs text-[#94A3B8]">
+                  Estimated{" "}
+                  {Number(booking.estimatedTotal || 0).toLocaleString()} EGP.
+                  The center will confirm or suggest another time.
+                </p>
+              )}
+            </div>
+
+            <div className="flex flex-col items-start lg:items-end gap-3 shrink-0">
+              <span className="text-xs font-bold text-[#22D3EE] bg-[#1e2f4d] border border-[#243c63] px-3.5 py-1.5 rounded-full">
+                {formatBookingDateTime(
+                  booking.appointmentDate,
+                  booking.timeSlot,
+                )}
+              </span>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {booking.status === "pending" && (
+                  <button
+                    type="button"
+                    disabled={actionLoading}
+                    onClick={() => handleCancelBooking(booking._id)}
+                    className="px-3.5 py-2 rounded-xl bg-[#1e2f4d]/60 hover:bg-red-500/15 border border-[#243c63] hover:border-red-500/50 text-red-400 text-xs font-bold transition-all cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                )}
+
+                {booking.status === "confirmed" && (
+                  <>
+                    {booking.branch?.locationUrl && (
+                      <a
+                        href={booking.branch.locationUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="px-3.5 py-2 rounded-xl bg-[#1e2f4d] hover:border-[#38BDF8] border border-[#243c63] text-[#F0F9FF] text-xs font-bold transition-all cursor-pointer"
+                      >
+                        Directions
+                      </a>
+                    )}
+                    {(booking.branch?.phone || booking.center?.phone) && (
+                      <a
+                        href={`tel:${
+                          booking.branch?.phone || booking.center?.phone
+                        }`}
+                        className="px-3.5 py-2 rounded-xl bg-[#1e2f4d] hover:border-[#38BDF8] border border-[#243c63] text-[#F0F9FF] text-xs font-bold transition-all cursor-pointer"
+                      >
+                        Call center
+                      </a>
+                    )}
+                    <button
+                      type="button"
+                      disabled={actionLoading}
+                      onClick={() => handleCancelBooking(booking._id)}
+                      className="px-3.5 py-2 rounded-xl bg-[#1e2f4d]/60 hover:bg-red-500/15 border border-[#243c63] hover:border-red-500/50 text-red-400 text-xs font-bold transition-all cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </>
+                )}
+
+                {booking.status === "rejected" && (
+                  <button
+                    type="button"
+                    onClick={() => handleDismissLocal(booking._id)}
+                    className="px-3.5 py-2 rounded-xl bg-[#1e2f4d]/60 hover:bg-[#1e2f4d] border border-[#243c63] hover:border-[#38BDF8] text-[#94A3B8] hover:text-[#F0F9FF] text-xs font-bold transition-all cursor-pointer"
+                  >
+                    Dismiss
+                  </button>
+                )}
+
+                {booking.status === "completed" && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => window.print()}
+                      className="px-3.5 py-2 rounded-xl bg-[#1e2f4d] hover:border-[#38BDF8] border border-[#243c63] text-[#F0F9FF] text-xs font-bold transition-all cursor-pointer"
+                    >
+                      Invoice
+                    </button>
+                    {booking.isRated ? (
+                      <span className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-yellow-400/10 border border-yellow-400/30 text-yellow-300 text-xs font-extrabold">
+                        ★ Rated
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => openRateModal(booking)}
+                        className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#38BDF8] to-[#1D4ED8] text-white text-xs font-extrabold shadow-md shadow-blue-700/30 hover:brightness-110 transition-all cursor-pointer"
+                      >
+                        Rate visit
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {booking.status === "rejected" && booking.rejectionReason && (
+            <div className="mt-4 p-3.5 rounded-xl bg-red-500/10 border border-red-500/35 text-xs md:text-sm text-red-100">
+              <strong className="text-red-400 font-extrabold">
+                Reason from the center:
+              </strong>{" "}
+              {booking.rejectionReason}
+            </div>
+          )}
+        </div>
+      );
+    });
+  };
+
   return (
     <div className="min-h-screen bg-[#0F172A] text-[#F0F9FF] py-10 px-4 md:px-8">
       <div className="max-w-6xl mx-auto">
@@ -244,6 +426,7 @@ const Appointment = () => {
           </div>
 
           <select
+            aria-label="Filter appointments by vehicle"
             value={vehicleFilter}
             onChange={(e) => setVehicleFilter(e.target.value)}
             className="self-start sm:self-auto bg-[#142037] text-[#F0F9FF] border border-[#243c63] rounded-xl px-4 py-2.5 text-sm font-semibold focus:outline-none focus:border-[#38BDF8]"
@@ -340,6 +523,7 @@ const Appointment = () => {
               className="bg-[#0F172A] border border-[#243c63] focus:outline-none focus:border-[#38BDF8] text-[#F0F9FF] placeholder-[#94A3B8] rounded-xl px-3.5 py-2 text-xs font-semibold sm:w-64"
             />
             <select
+              aria-label="Sort appointments"
               value={sortOrder}
               onChange={(e) => setSortOrder(e.target.value)}
               className="bg-[#0F172A] border border-[#243c63] focus:outline-none focus:border-[#38BDF8] text-[#F0F9FF] rounded-xl px-3.5 py-2 text-xs font-bold"
@@ -350,185 +534,7 @@ const Appointment = () => {
           </div>
         </div>
 
-        <div className="space-y-4">
-          {loading ? (
-            <div className="bg-[#142037] border border-[#243c63] rounded-2xl p-10 text-center text-sm font-semibold text-[#94A3B8]">
-              Loading appointments...
-            </div>
-          ) : filteredBookings.length === 0 ? (
-            <div className="bg-[#142037] border border-[#243c63] rounded-2xl p-10 text-center text-sm font-semibold text-[#94A3B8]">
-              No appointments found.
-            </div>
-          ) : (
-            filteredBookings.map((booking) => {
-              const centerName = booking.center?.name || "Service Center";
-              const branchName = booking.branch?.name || "";
-              const servicesText = formatServicesText(booking.services);
-              const vehicleName = booking.vehicle?.name || "Vehicle";
-              const plate = booking.vehicle?.plate || "";
-              const refNumber = booking.referenceNumber || "";
-              const paidOrEstimated =
-                booking.finalAmountPaid ?? booking.estimatedTotal ?? 0;
-
-              return (
-                <div
-                  key={booking._id}
-                  className="bg-[#142037] border border-[#243c63] hover:border-[#38BDF8] transition-all rounded-2xl p-5 md:p-6"
-                >
-                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                    <div className="space-y-1.5">
-                      <div className="flex flex-wrap items-center gap-2.5">
-                        <h3 className="text-lg font-extrabold text-[#F0F9FF]">
-                          {centerName}
-                        </h3>
-                        <span
-                          className={`inline-flex items-center px-3 py-0.5 text-[11px] font-extrabold rounded-full ${
-                            statusStyles[booking.status] ||
-                            "bg-[#1e2f4d] text-[#94A3B8] border border-[#243c63]"
-                          }`}
-                        >
-                          {capitalize(booking.status)}
-                        </span>
-                      </div>
-
-                      <p className="text-sm text-[#94A3B8]">
-                        {servicesText}
-                        {branchName ? `, ${branchName}` : ""}. Vehicle:{" "}
-                        <span className="font-bold text-[#F0F9FF]">
-                          {vehicleName}
-                        </span>
-                        {plate ? ` (${plate})` : ""}
-                        {refNumber ? `. Ref ${refNumber}` : ""}
-                      </p>
-
-                      {booking.status === "completed" && (
-                        <p className="text-xs text-[#94A3B8]">
-                          Paid {Number(paidOrEstimated).toLocaleString()} EGP.
-                        </p>
-                      )}
-
-                      {booking.status === "confirmed" && (
-                        <p className="text-xs text-[#94A3B8]">
-                          Estimated{" "}
-                          {Number(booking.estimatedTotal || 0).toLocaleString()}{" "}
-                          EGP.
-                        </p>
-                      )}
-
-                      {booking.status === "pending" && (
-                        <p className="text-xs text-[#94A3B8]">
-                          Estimated{" "}
-                          {Number(booking.estimatedTotal || 0).toLocaleString()}{" "}
-                          EGP. The center will confirm or suggest another time.
-                        </p>
-                      )}
-                    </div>
-
-                    <div className="flex flex-col items-start lg:items-end gap-3 shrink-0">
-                      <span className="text-xs font-bold text-[#22D3EE] bg-[#1e2f4d] border border-[#243c63] px-3.5 py-1.5 rounded-full">
-                        {formatBookingDateTime(
-                          booking.appointmentDate,
-                          booking.timeSlot,
-                        )}
-                      </span>
-
-                      <div className="flex flex-wrap items-center gap-2">
-                        {booking.status === "pending" && (
-                          <button
-                            type="button"
-                            disabled={actionLoading}
-                            onClick={() => handleCancelBooking(booking._id)}
-                            className="px-3.5 py-2 rounded-xl bg-[#1e2f4d]/60 hover:bg-red-500/15 border border-[#243c63] hover:border-red-500/50 text-red-400 text-xs font-bold transition-all cursor-pointer"
-                          >
-                            Cancel
-                          </button>
-                        )}
-
-                        {booking.status === "confirmed" && (
-                          <>
-                            {booking.branch?.locationUrl && (
-                              <a
-                                href={booking.branch.locationUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="px-3.5 py-2 rounded-xl bg-[#1e2f4d] hover:border-[#38BDF8] border border-[#243c63] text-[#F0F9FF] text-xs font-bold transition-all cursor-pointer"
-                              >
-                                Directions
-                              </a>
-                            )}
-                            {(booking.branch?.phone ||
-                              booking.center?.phone) && (
-                              <a
-                                href={`tel:${
-                                  booking.branch?.phone || booking.center?.phone
-                                }`}
-                                className="px-3.5 py-2 rounded-xl bg-[#1e2f4d] hover:border-[#38BDF8] border border-[#243c63] text-[#F0F9FF] text-xs font-bold transition-all cursor-pointer"
-                              >
-                                Call center
-                              </a>
-                            )}
-                            <button
-                              type="button"
-                              disabled={actionLoading}
-                              onClick={() => handleCancelBooking(booking._id)}
-                              className="px-3.5 py-2 rounded-xl bg-[#1e2f4d]/60 hover:bg-red-500/15 border border-[#243c63] hover:border-red-500/50 text-red-400 text-xs font-bold transition-all cursor-pointer"
-                            >
-                              Cancel
-                            </button>
-                          </>
-                        )}
-
-                        {booking.status === "rejected" && (
-                          <button
-                            type="button"
-                            onClick={() => handleDismissLocal(booking._id)}
-                            className="px-3.5 py-2 rounded-xl bg-[#1e2f4d]/60 hover:bg-[#1e2f4d] border border-[#243c63] hover:border-[#38BDF8] text-[#94A3B8] hover:text-[#F0F9FF] text-xs font-bold transition-all cursor-pointer"
-                          >
-                            Dismiss
-                          </button>
-                        )}
-
-                        {booking.status === "completed" && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => window.print()}
-                              className="px-3.5 py-2 rounded-xl bg-[#1e2f4d] hover:border-[#38BDF8] border border-[#243c63] text-[#F0F9FF] text-xs font-bold transition-all cursor-pointer"
-                            >
-                              Invoice
-                            </button>
-                            {booking.isRated ? (
-                              <span className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-yellow-400/10 border border-yellow-400/30 text-yellow-300 text-xs font-extrabold">
-                                ★ Rated
-                              </span>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => openRateModal(booking)}
-                                className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#38BDF8] to-[#1D4ED8] text-white text-xs font-extrabold shadow-md shadow-blue-700/30 hover:brightness-110 transition-all cursor-pointer"
-                              >
-                                Rate visit
-                              </button>
-                            )}
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  {booking.status === "rejected" && booking.rejectionReason && (
-                    <div className="mt-4 p-3.5 rounded-xl bg-red-500/10 border border-red-500/35 text-xs md:text-sm text-red-100">
-                      <strong className="text-red-400 font-extrabold">
-                        Reason from the center:
-                      </strong>{" "}
-                      {booking.rejectionReason}
-                    </div>
-                  )}
-                </div>
-              );
-            })
-          )}
-        </div>
+        <div className="space-y-4">{renderBookingsList()}</div>
 
         {isRateOpen && selectedBooking && (
           <div className="fixed inset-0 z-50 bg-[#080d1a]/80 backdrop-blur-sm flex items-center justify-center p-4">
@@ -576,14 +582,22 @@ const Appointment = () => {
                 className="space-y-4"
               >
                 <div>
-                  <label className="block text-xs font-bold text-[#94A3B8] mb-2">
+                  <span
+                    id="rating-group-label"
+                    className="block text-xs font-bold text-[#94A3B8] mb-2"
+                  >
                     How was the service?
-                  </label>
-                  <div className="flex items-center gap-2.5">
+                  </span>
+                  <div
+                    role="group"
+                    aria-labelledby="rating-group-label"
+                    className="flex items-center gap-2.5"
+                  >
                     {[1, 2, 3, 4, 5].map((star) => (
                       <button
                         key={star}
                         type="button"
+                        aria-label={`Rate ${star} star${star === 1 ? "" : "s"}`}
                         onClick={() => {
                           setRatingValue(star);
                           if (errors.rating) {
@@ -620,10 +634,11 @@ const Appointment = () => {
 
                 <div>
                   <div className="flex justify-between text-xs font-bold text-[#94A3B8] mb-1.5">
-                    <label>Your review (optional)</label>
+                    <label htmlFor="review-text">Your review (optional)</label>
                     <span>{reviewText.length}/1000</span>
                   </div>
                   <textarea
+                    id="review-text"
                     value={reviewText}
                     onChange={(e) => {
                       setReviewText(e.target.value);
