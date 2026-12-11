@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useCallback } from "react";
+import { useAuth } from "../../context/Authentication/useAuth";
 
 const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:5000/api";
 
 const Financial_Log = () => {
+  const { token } = useAuth();
   const [vehicles, setVehicles] = useState([]);
   const [vehicleFilter, setVehicleFilter] = useState("All");
   const [categoryFilter, setCategoryFilter] = useState("All");
@@ -37,13 +39,17 @@ const Financial_Log = () => {
     insurance: "bg-indigo-500/15 text-indigo-400 border border-indigo-500/35",
   };
 
-  const getAuthHeaders = () => {
-    const token = localStorage.getItem("token");
+  const getAuthHeaders = useCallback(() => {
+    const activeToken =
+      token ||
+      localStorage.getItem("autocare_token") ||
+      sessionStorage.getItem("autocare_token");
+
     return {
       "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(activeToken ? { Authorization: `Bearer ${activeToken}` } : {}),
     };
-  };
+  }, [token]);
 
   useEffect(() => {
     const fetchVehicles = async () => {

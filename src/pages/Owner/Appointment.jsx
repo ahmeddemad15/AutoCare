@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useCallback } from "react";
+import { useAuth } from "../../context/Authentication/useAuth";
 
 const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:5000/api";
 
 const Appointment = () => {
+  const { token } = useAuth();
   const [bookings, setBookings] = useState([]);
   const [vehicles, setVehicles] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -39,13 +41,17 @@ const Appointment = () => {
     cancelled: "bg-slate-500/15 text-slate-400 border border-slate-500/35",
   };
 
-  const getAuthHeaders = () => {
-    const token = localStorage.getItem("token");
+  const getAuthHeaders = useCallback(() => {
+    const activeToken =
+      token ||
+      localStorage.getItem("autocare_token") ||
+      sessionStorage.getItem("autocare_token");
+
     return {
       "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(activeToken ? { Authorization: `Bearer ${activeToken}` } : {}),
     };
-  };
+  }, [token]);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
