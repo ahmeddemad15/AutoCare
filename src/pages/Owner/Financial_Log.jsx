@@ -63,7 +63,7 @@ const Financial_Log = () => {
         console.error(err);
       }
     };
-    fetchVehicles();
+    void fetchVehicles();
   }, []);
 
   const buildQueryParams = useCallback(
@@ -122,7 +122,7 @@ const Financial_Log = () => {
   }, [buildQueryParams, page, limit]);
 
   useEffect(() => {
-    fetchDashboardData();
+    void fetchDashboardData();
   }, [fetchDashboardData]);
 
   const openAddModal = () => {
@@ -182,7 +182,7 @@ const Financial_Log = () => {
 
       setIsAddOpen(false);
       setPage(1);
-      fetchDashboardData();
+      await fetchDashboardData();
     } catch (err) {
       setApiError(err.message);
     } finally {
@@ -224,6 +224,55 @@ const Financial_Log = () => {
   const startEntry = summary.count === 0 ? 0 : (page - 1) * limit + 1;
   const endEntry = Math.min(page * limit, summary.count);
 
+  const renderExpenseRows = () => {
+    if (loading) {
+      return (
+        <tr>
+          <td colSpan={5} className="py-10 text-center text-[#94A3B8]">
+            Loading expense ledger...
+          </td>
+        </tr>
+      );
+    }
+
+    if (expenses.length === 0) {
+      return (
+        <tr>
+          <td colSpan={5} className="py-10 text-center text-[#94A3B8]">
+            No expenses found matching your filters.
+          </td>
+        </tr>
+      );
+    }
+
+    return expenses.map((expense) => (
+      <tr key={expense._id} className="hover:bg-[#1e2f4d]/50 transition-colors">
+        <td className="py-4 px-6 text-[#94A3B8] font-semibold whitespace-nowrap">
+          {formatShortDate(expense.date)}
+        </td>
+        <td className="py-4 px-6 text-[#F0F9FF] font-bold">
+          {expense.description}
+        </td>
+        <td className="py-4 px-6 text-[#94A3B8] font-semibold whitespace-nowrap">
+          {expense.vehicleLabel}
+        </td>
+        <td className="py-4 px-6 whitespace-nowrap">
+          <span
+            className={`inline-flex items-center px-3 py-0.5 rounded-full text-xs font-extrabold ${
+              categoryBadgeStyles[expense.category] ||
+              "bg-[#1e2f4d] text-[#94A3B8] border border-[#243c63]"
+            }`}
+          >
+            {capitalize(expense.category)}
+          </span>
+        </td>
+        <td className="py-4 px-6 text-right font-extrabold text-[#F0F9FF] whitespace-nowrap">
+          {Number(expense.amount).toLocaleString()} EGP
+        </td>
+      </tr>
+    ));
+  };
+
   return (
     <div className="min-h-screen bg-[#0F172A] text-[#F0F9FF] py-10 px-4 md:px-8">
       <div className="max-w-6xl mx-auto space-y-6">
@@ -253,6 +302,7 @@ const Financial_Log = () => {
         <div className="bg-[#142037] border border-[#243c63] rounded-2xl p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
             <select
+              aria-label="Filter by vehicle"
               value={vehicleFilter}
               onChange={(e) => {
                 setVehicleFilter(e.target.value);
@@ -291,8 +341,14 @@ const Financial_Log = () => {
 
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-2">
-              <span className="text-xs font-bold text-[#94A3B8]">From</span>
+              <label
+                htmlFor="filter-from-date"
+                className="text-xs font-bold text-[#94A3B8]"
+              >
+                From
+              </label>
               <input
+                id="filter-from-date"
                 type="date"
                 value={fromDate}
                 onChange={(e) => {
@@ -304,8 +360,14 @@ const Financial_Log = () => {
             </div>
 
             <div className="flex items-center gap-2">
-              <span className="text-xs font-bold text-[#94A3B8]">To</span>
+              <label
+                htmlFor="filter-to-date"
+                className="text-xs font-bold text-[#94A3B8]"
+              >
+                To
+              </label>
               <input
+                id="filter-to-date"
                 type="date"
                 value={toDate}
                 onChange={(e) => {
@@ -412,55 +474,7 @@ const Financial_Log = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#243c63]/60 text-sm">
-                {loading ? (
-                  <tr>
-                    <td
-                      colSpan={5}
-                      className="py-10 text-center text-[#94A3B8]"
-                    >
-                      Loading expense ledger...
-                    </td>
-                  </tr>
-                ) : expenses.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={5}
-                      className="py-10 text-center text-[#94A3B8]"
-                    >
-                      No expenses found matching your filters.
-                    </td>
-                  </tr>
-                ) : (
-                  expenses.map((expense) => (
-                    <tr
-                      key={expense._id}
-                      className="hover:bg-[#1e2f4d]/50 transition-colors"
-                    >
-                      <td className="py-4 px-6 text-[#94A3B8] font-semibold whitespace-nowrap">
-                        {formatShortDate(expense.date)}
-                      </td>
-                      <td className="py-4 px-6 text-[#F0F9FF] font-bold">
-                        {expense.description}
-                      </td>
-                      <td className="py-4 px-6 text-[#94A3B8] font-semibold whitespace-nowrap">
-                        {expense.vehicleLabel}
-                      </td>
-                      <td className="py-4 px-6 whitespace-nowrap">
-                        <span
-                          className={`inline-flex items-center px-3 py-0.5 rounded-full text-xs font-extrabold ${
-                            categoryBadgeStyles[expense.category] ||
-                            "bg-[#1e2f4d] text-[#94A3B8] border border-[#243c63]"
-                          }`}
-                        >
-                          {capitalize(expense.category)}
-                        </span>
-                      </td>
-                      <td className="py-4 px-6 text-right font-extrabold text-[#F0F9FF] whitespace-nowrap">
-                        {Number(expense.amount).toLocaleString()} EGP
-                      </td>
-                    </tr>
-                  ))
-                )}
+                {renderExpenseRows()}
               </tbody>
             </table>
           </div>
@@ -507,10 +521,14 @@ const Financial_Log = () => {
 
               <form onSubmit={handleAddSubmit} noValidate className="space-y-4">
                 <div>
-                  <label className="block text-xs font-bold text-[#94A3B8] mb-1.5">
+                  <label
+                    htmlFor="expense-vehicle"
+                    className="block text-xs font-bold text-[#94A3B8] mb-1.5"
+                  >
                     Vehicle
                   </label>
                   <select
+                    id="expense-vehicle"
                     value={vehicleId}
                     onChange={(e) => {
                       setVehicleId(e.target.value);
@@ -542,10 +560,14 @@ const Financial_Log = () => {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-bold text-[#94A3B8] mb-1.5">
+                    <label
+                      htmlFor="expense-category"
+                      className="block text-xs font-bold text-[#94A3B8] mb-1.5"
+                    >
                       Category
                     </label>
                     <select
+                      id="expense-category"
                       value={category}
                       onChange={(e) => setCategory(e.target.value)}
                       className="w-full bg-[#0F172A] border border-[#243c63] focus:outline-none focus:border-[#38BDF8] text-[#F0F9FF] rounded-xl px-3.5 py-2.5 text-sm font-semibold"
@@ -558,10 +580,14 @@ const Financial_Log = () => {
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-[#94A3B8] mb-1.5">
+                    <label
+                      htmlFor="expense-date"
+                      className="block text-xs font-bold text-[#94A3B8] mb-1.5"
+                    >
                       Date
                     </label>
                     <input
+                      id="expense-date"
                       type="date"
                       value={date}
                       onChange={(e) => {
@@ -583,10 +609,14 @@ const Financial_Log = () => {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-[#94A3B8] mb-1.5">
+                  <label
+                    htmlFor="expense-amount"
+                    className="block text-xs font-bold text-[#94A3B8] mb-1.5"
+                  >
                     Amount (EGP)
                   </label>
                   <input
+                    id="expense-amount"
                     type="number"
                     placeholder="e.g. 420"
                     value={amount}
@@ -609,10 +639,11 @@ const Financial_Log = () => {
 
                 <div>
                   <div className="flex justify-between text-xs font-bold text-[#94A3B8] mb-1.5">
-                    <label>Description</label>
+                    <label htmlFor="expense-description">Description</label>
                     <span>{description.length}/200</span>
                   </div>
                   <textarea
+                    id="expense-description"
                     rows={3}
                     placeholder="e.g. Fuel, 40 L or Oil and filter change"
                     value={description}

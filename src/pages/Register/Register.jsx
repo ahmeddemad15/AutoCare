@@ -164,10 +164,17 @@ export default function Register() {
 
           <form onSubmit={handleSubmit} noValidate className="space-y-4">
             <div>
-              <label className="block text-sm font-semibold text-slate-200 mb-2">
+              <span
+                id="account-type-label"
+                className="block text-sm font-semibold text-slate-200 mb-2"
+              >
                 Account Type
-              </label>
-              <div className="grid grid-cols-2 gap-3">
+              </span>
+              <div
+                role="group"
+                aria-labelledby="account-type-label"
+                className="grid grid-cols-2 gap-3"
+              >
                 <button
                   type="button"
                   onClick={() => handleAccountTypeChange("owner")}
@@ -202,12 +209,16 @@ export default function Register() {
             />
 
             <div>
-              <label className="block text-sm font-semibold text-slate-200 mb-2">
+              <label
+                htmlFor="fullName"
+                className="block text-sm font-semibold text-slate-200 mb-2"
+              >
                 {formData.accountType === "center"
                   ? "Manager Full Name"
                   : "Full Name"}
               </label>
               <input
+                id="fullName"
                 type="text"
                 name="fullName"
                 value={formData.fullName}
@@ -222,10 +233,14 @@ export default function Register() {
             {formData.accountType === "center" && (
               <>
                 <div>
-                  <label className="block text-sm font-semibold text-slate-200 mb-2">
+                  <label
+                    htmlFor="centerName"
+                    className="block text-sm font-semibold text-slate-200 mb-2"
+                  >
                     Service Center Name
                   </label>
                   <input
+                    id="centerName"
                     type="text"
                     name="centerName"
                     value={formData.centerName}
@@ -238,13 +253,17 @@ export default function Register() {
                 </div>
 
                 <div>
-                  <label className="block text-sm font-semibold text-slate-200 mb-2">
+                  <label
+                    htmlFor="centerAddress"
+                    className="block text-sm font-semibold text-slate-200 mb-2"
+                  >
                     Center Address{" "}
                     <span className="text-slate-400 font-normal">
                       (Optional)
                     </span>
                   </label>
                   <input
+                    id="centerAddress"
                     type="text"
                     name="centerAddress"
                     value={formData.centerAddress}
@@ -257,10 +276,14 @@ export default function Register() {
             )}
 
             <div>
-              <label className="block text-sm font-semibold text-slate-200 mb-2">
+              <label
+                htmlFor="email"
+                className="block text-sm font-semibold text-slate-200 mb-2"
+              >
                 Email Address
               </label>
               <input
+                id="email"
                 type="email"
                 name="email"
                 value={formData.email}
@@ -273,10 +296,14 @@ export default function Register() {
             </div>
 
             <div>
-              <label className="block text-sm font-semibold text-slate-200 mb-2">
+              <label
+                htmlFor="phone"
+                className="block text-sm font-semibold text-slate-200 mb-2"
+              >
                 Mobile Number
               </label>
               <input
+                id="phone"
                 type="tel"
                 name="phone"
                 value={formData.phone}
@@ -289,11 +316,15 @@ export default function Register() {
             </div>
 
             <div>
-              <label className="block text-sm font-semibold text-slate-200 mb-2">
+              <label
+                htmlFor="password"
+                className="block text-sm font-semibold text-slate-200 mb-2"
+              >
                 Password
               </label>
               <div className="relative">
                 <input
+                  id="password"
                   type={showPassword ? "text" : "password"}
                   name="password"
                   value={formData.password}
@@ -314,11 +345,15 @@ export default function Register() {
             </div>
 
             <div>
-              <label className="block text-sm font-semibold text-slate-200 mb-2">
+              <label
+                htmlFor="confirmPassword"
+                className="block text-sm font-semibold text-slate-200 mb-2"
+              >
                 Confirm Password
               </label>
               <div className="relative">
                 <input
+                  id="confirmPassword"
                   type={showConfirmPassword ? "text" : "password"}
                   name="confirmPassword"
                   value={formData.confirmPassword}
@@ -339,8 +374,12 @@ export default function Register() {
             </div>
 
             <div>
-              <label className="flex items-start gap-2 text-sm text-slate-400 cursor-pointer">
+              <label
+                htmlFor="acceptedTerms"
+                className="flex items-start gap-2 text-sm text-slate-400 cursor-pointer"
+              >
                 <input
+                  id="acceptedTerms"
                   type="checkbox"
                   name="acceptedTerms"
                   checked={formData.acceptedTerms}
