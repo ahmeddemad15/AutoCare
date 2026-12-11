@@ -5,7 +5,6 @@ import Home from "../pages/Home/Home";
 import Login from "../pages/Login/Login";
 import Register from "../pages/Register/Register";
 import Owner from "../pages/Owner/Owner";
-import CenterPortal from "../pages/CenterPortal/CenterPortal";
 import NotFound from "../pages/NotFound/NotFound";
 import UserGuard from "../components/guards/UserGuard";
 
@@ -19,14 +18,6 @@ export default function UserLayout() {
           <Route index element={<Home />} />
           <Route path="login" element={<Login />} />
           <Route path="register" element={<Register />} />
-          <Route
-            path="center-portal/*"
-            element={
-              <UserGuard roles={["center"]}>
-                <CenterPortal />
-              </UserGuard>
-            }
-          />
           <Route
             path="Owner/*"
             element={

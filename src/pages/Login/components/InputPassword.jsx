@@ -13,8 +13,11 @@ export default function InputPassword() {
 
   return (
     <div>
-      <label htmlFor="password" className="block text-sm font-semibold text-slate-200 mb-2">
-        كلمة المرور
+      <label
+        htmlFor="password"
+        className="block text-sm font-semibold text-slate-200 mb-2"
+      >
+        Password
       </label>
       <div className="relative">
         <input
@@ -22,18 +25,20 @@ export default function InputPassword() {
           type={showPassword ? "text" : "password"}
           value={password}
           onChange={handleChange}
-          placeholder="أدخل كلمة المرور"
+          placeholder="Enter password"
           autoComplete="current-password"
-          className={`w-full bg-[#0F172A] border rounded-xl px-4 py-3 pl-16 text-white placeholder:text-slate-500 outline-none transition ${
-            passwordError ? "border-red-400" : "border-slate-700 focus:border-[#22D3EE]"
+          className={`w-full bg-[#0F172A] border rounded-xl px-4 py-3 pr-16 text-white placeholder:text-slate-500 outline-none transition ${
+            passwordError
+              ? "border-red-400"
+              : "border-slate-700 focus:border-[#22D3EE]"
           }`}
         />
         <button
           type="button"
           onClick={() => setShowPassword(!showPassword)}
-          className="absolute left-4 top-1/2 -translate-y-1/2 text-sm text-[#22D3EE]"
+          className="absolute right-4 top-1/2 -translate-y-1/2 text-sm text-[#22D3EE]"
         >
-          {showPassword ? "إخفاء" : "إظهار"}
+          {showPassword ? "Hide" : "Show"}
         </button>
       </div>
       {passwordError && (
