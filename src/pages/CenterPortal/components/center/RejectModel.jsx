@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 
-const RejectModal = ({ booking, onCancel, onConfirm }) => {
+const RejectModal = ({ booking, error, isBusy, onCancel, onConfirm }) => {
   const [reason, setReason] = useState("");
   const dialogRef = useRef(null);
   const isReasonValid = reason.trim().length > 0;
@@ -40,27 +40,35 @@ const RejectModal = ({ booking, onCancel, onConfirm }) => {
         id="reject-reason"
         value={reason}
         onChange={(e) => setReason(e.target.value)}
+        disabled={isBusy}
         rows={4}
         autoFocus
         placeholder="e.g. No free bay at this time, please choose another slot."
         className="mt-2 w-full rounded-lg border border-(--cp-line) bg-(--cp-bg) p-3 text-sm text-(--cp-text) outline-none focus:border-(--cp-accent) focus:ring-2 focus:ring-(--cp-accent)/25"
       />
 
+      {error && (
+        <p role="alert" className="mt-3 text-sm font-bold text-red-400">
+          {error}
+        </p>
+      )}
+
       <div className="mt-5 flex justify-end gap-3">
         <button
           type="button"
           onClick={onCancel}
-          className="cursor-pointer rounded-lg border border-(--cp-line) px-4 py-2 text-sm font-bold text-(--cp-muted) transition hover:border-(--cp-accent) hover:text-(--cp-text)"
+          disabled={isBusy}
+          className="cursor-pointer rounded-lg border border-(--cp-line) px-4 py-2 text-sm font-bold text-(--cp-muted) transition hover:border-(--cp-accent) hover:text-(--cp-text) disabled:cursor-not-allowed disabled:opacity-40"
         >
           Cancel
         </button>
         <button
           type="button"
-          disabled={!isReasonValid}
+          disabled={!isReasonValid || isBusy}
           onClick={() => onConfirm(reason.trim())}
           className="cursor-pointer rounded-lg bg-red-500 px-4 py-2 text-sm font-extrabold text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
         >
-          Reject booking
+          {isBusy ? "Saving..." : "Reject booking"}
         </button>
       </div>
     </dialog>
