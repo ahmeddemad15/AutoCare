@@ -221,6 +221,7 @@ export async function approveCenterApplication(token, applicationId) {
   return { id: applicationId, status: "approved", application: data.application };
 }
 
+// Declining deletes the request in the backend, so the list and the count drop.
 export async function rejectCenterApplication(token, applicationId) {
   const data = await adminRequest({
     resource: "center-applications",
@@ -229,7 +230,7 @@ export async function rejectCenterApplication(token, applicationId) {
     method: "PATCH",
     token,
   });
-  return { id: applicationId, status: "rejected", application: data.application };
+  return { id: applicationId, status: "deleted", deleted: Boolean(data.deleted) };
 }
 
 // --- services ---
@@ -271,6 +272,13 @@ export async function fetchServices(token, { search = "", isActive = "" } = {}) 
     services: (data.services || []).map(toServiceView),
     total: data.total ?? 0,
   };
+}
+
+// Reads one service straight from the database (GET /api/services/:id), so the
+// edit form always starts from the stored record and not from the list snapshot.
+export async function fetchService(token, serviceId) {
+  const data = await request({ resource: "services", id: serviceId, token });
+  return toServiceView(data.service);
 }
 
 export async function createService(token, values) {
