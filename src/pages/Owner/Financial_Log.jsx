@@ -1,7 +1,37 @@
-import React, { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useAuth } from "../../context/Authentication/useAuth";
 
 const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:5000/api";
+
+const inferBookingCategory = (services = []) => {
+  const text = Array.isArray(services)
+    ? services.map((s) => s.name || s).join(" ")
+    : "";
+  return /detail|wash|polish/i.test(text) ? "detailing" : "mechanical";
+};
+
+const formatBookingExpense = (booking) => {
+  const centerName = booking.center?.name || "Service Center";
+  const servicesText =
+    Array.isArray(booking.services) && booking.services.length > 0
+      ? booking.services.map((s) => s.name || s).join(", ")
+      : "Service";
+  const refText = booking.referenceNumber
+    ? ` (Ref ${booking.referenceNumber})`
+    : "";
+
+  return {
+    _id: `booking-${booking._id}`,
+    bookingId: booking._id,
+    referenceNumber: booking.referenceNumber || "",
+    vehicle: booking.vehicle?._id || booking.vehicle || "",
+    vehicleLabel: booking.vehicle?.name || "Vehicle",
+    category: inferBookingCategory(booking.services),
+    description: `${centerName}: ${servicesText}${refText}`,
+    amount: Number(booking.finalAmountPaid ?? booking.estimatedTotal ?? 0),
+    date: booking.completedAt || booking.appointmentDate,
+  };
+};
 
 const Financial_Log = () => {
   const { token } = useAuth();
@@ -70,7 +100,7 @@ const Financial_Log = () => {
       }
     };
     void fetchVehicles();
-  }, []);
+  }, [getAuthHeaders]);
 
   const buildQueryParams = useCallback(
     (includeCategory = true, pagination = null) => {
@@ -90,42 +120,162 @@ const Financial_Log = () => {
     [vehicleFilter, categoryFilter, fromDate, toDate],
   );
 
+  const matchesActiveFilters = useCallback(
+    (item, includeCategory = true) => {
+      if (vehicleFilter !== "All" && String(item.vehicle) !== vehicleFilter) {
+        return false;
+      }
+      if (
+        includeCategory &&
+        categoryFilter !== "All" &&
+        item.category !== categoryFilter.toLowerCase()
+      ) {
+        return false;
+      }
+      const itemDate = new Date(item.date);
+      if (fromDate && itemDate < new Date(fromDate)) {
+        return false;
+      }
+      if (toDate && itemDate > new Date(`${toDate}T23:59:59.999Z`)) {
+        return false;
+      }
+      return true;
+    },
+    [vehicleFilter, categoryFilter, fromDate, toDate],
+  );
+
   const fetchDashboardData = useCallback(async () => {
     setLoading(true);
     try {
       const headers = getAuthHeaders();
-      const listQuery = buildQueryParams(true, { page, limit });
+      const listQuery = buildQueryParams(true, { page: 1, limit: 100 });
       const statsQuery = buildQueryParams(true);
       const catQuery = buildQueryParams(false);
 
-      const [expensesRes, statsRes, categoriesRes] = await Promise.all([
-        fetch(`${API_BASE}/expenses?${listQuery}`, { headers }),
-        fetch(`${API_BASE}/expenses/statistics?${statsQuery}`, { headers }),
-        fetch(`${API_BASE}/expenses/categories?${catQuery}`, { headers }),
-      ]);
+      const [expensesRes, statsRes, categoriesRes, bookingsRes] =
+        await Promise.all([
+          fetch(`${API_BASE}/expenses${listQuery ? `?${listQuery}` : ""}`, {
+            headers,
+          }),
+          fetch(
+            `${API_BASE}/expenses/statistics${statsQuery ? `?${statsQuery}` : ""}`,
+            { headers },
+          ),
+          fetch(
+            `${API_BASE}/expenses/categories-breakdown${catQuery ? `?${catQuery}` : ""}`,
+            { headers },
+          ),
+          fetch(`${API_BASE}/bookings/my`, { headers }),
+        ]);
 
-      if (expensesRes.ok) {
-        const expData = await expensesRes.json();
-        setExpenses(expData.expenses || []);
-        setSummary(expData.summary || { count: 0, totalAmount: 0 });
-        setTotalPages(expData.pages || 1);
-      }
+      const expData = expensesRes.ok
+        ? await expensesRes.json()
+        : { expenses: [], summary: { count: 0, totalAmount: 0 } };
+      const statsData = statsRes.ok ? await statsRes.json() : { monthly: [] };
+      const catData = categoriesRes.ok
+        ? await categoriesRes.json()
+        : { categories: [] };
+      const bookingsData = bookingsRes.ok
+        ? await bookingsRes.json()
+        : { bookings: [] };
 
-      if (statsRes.ok) {
-        const statsData = await statsRes.json();
-        setMonthlyStats((statsData.monthly || []).slice(-6));
-      }
+      const savedExpenses = expData.expenses || [];
+      const completedBookings = (bookingsData.bookings || [])
+        .filter((b) => b.status === "completed")
+        .map(formatBookingExpense)
+        .filter((bExp) => {
+          if (bExp.amount < 1) return false;
+          if (
+            bExp.referenceNumber &&
+            savedExpenses.some((exp) =>
+              exp.description?.includes(bExp.referenceNumber),
+            )
+          ) {
+            return false;
+          }
+          return true;
+        });
 
-      if (categoriesRes.ok) {
-        const catData = await categoriesRes.json();
-        setCategoryStats(catData.categories || []);
+      const filteredBookingExpenses = completedBookings.filter((item) =>
+        matchesActiveFilters(item, true),
+      );
+
+      const combinedExpenses = [
+        ...savedExpenses,
+        ...filteredBookingExpenses,
+      ].sort((a, b) => new Date(b.date) - new Date(a.date));
+
+      const extraAmount = filteredBookingExpenses.reduce(
+        (sum, item) => sum + item.amount,
+        0,
+      );
+      const totalCount =
+        (expData.summary?.count || savedExpenses.length) +
+        filteredBookingExpenses.length;
+      const totalSpent = (expData.summary?.totalAmount || 0) + extraAmount;
+
+      setSummary({ count: totalCount, totalAmount: totalSpent });
+      setTotalPages(Math.max(1, Math.ceil(totalCount / limit)));
+      setExpenses(combinedExpenses.slice((page - 1) * limit, page * limit));
+
+      // Merge unlogged completed bookings into monthly stats
+      const monthlyMap = new Map();
+      for (const m of statsData.monthly || []) {
+        monthlyMap.set(m.month, { ...m });
       }
+      for (const item of filteredBookingExpenses) {
+        const d = new Date(item.date);
+        if (!Number.isNaN(d.getTime())) {
+          const monthKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+          const existing = monthlyMap.get(monthKey) || {
+            month: monthKey,
+            total: 0,
+            count: 0,
+          };
+          existing.total += item.amount;
+          existing.count += 1;
+          monthlyMap.set(monthKey, existing);
+        }
+      }
+      const mergedMonthly = Array.from(monthlyMap.values())
+        .sort((a, b) => a.month.localeCompare(b.month))
+        .slice(-6);
+      setMonthlyStats(mergedMonthly);
+
+      // Merge unlogged completed bookings into category stats (ignoring category tab filter)
+      const catBookingExpenses = completedBookings.filter((item) =>
+        matchesActiveFilters(item, false),
+      );
+      const catMap = new Map();
+      for (const c of catData.categories || []) {
+        catMap.set(c.category, { ...c });
+      }
+      for (const item of catBookingExpenses) {
+        const existing = catMap.get(item.category) || {
+          category: item.category,
+          total: 0,
+          count: 0,
+          percentage: 0,
+        };
+        existing.total += item.amount;
+        existing.count += 1;
+        catMap.set(item.category, existing);
+      }
+      const allCatRows = Array.from(catMap.values());
+      const grandCatTotal = allCatRows.reduce((sum, c) => sum + c.total, 0);
+      setCategoryStats(
+        allCatRows.map((c) => ({
+          ...c,
+          percentage:
+            grandCatTotal > 0 ? Math.round((c.total / grandCatTotal) * 100) : 0,
+        })),
+      );
     } catch (err) {
       console.error(err);
     } finally {
       setLoading(false);
     }
-  }, [buildQueryParams, page, limit]);
+  }, [buildQueryParams, getAuthHeaders, matchesActiveFilters, page, limit]);
 
   useEffect(() => {
     void fetchDashboardData();
@@ -292,7 +442,8 @@ const Financial_Log = () => {
               <strong className="text-[#22D3EE]">
                 {Number(summary.totalAmount || 0).toLocaleString()} EGP
               </strong>
-              . Saved entries are locked and cannot be edited.
+              . Saved entries and completed appointments are locked and cannot
+              be edited.
             </p>
           </div>
 
