@@ -416,6 +416,37 @@ function BookingModal({ card, vehicles, services, onClose, onBooked }) {
   );
 }
 
+// everything the page needs: vehicles, services and one card per active branch
+async function loadBookingData(token) {
+  const [v, s, c] = await Promise.all([
+    api("/vehicles", token),
+    api("/services/active?limit=100", token),
+    api("/centers", token),
+  ]);
+
+  // one card per active branch of every center
+  const groups = await Promise.all(
+    c.centers.map(async (center) => {
+      const id = encodeURIComponent(center._id);
+      const [detail, reviews] = await Promise.all([
+        api(`/centers/${id}`, token),
+        api(`/reviews?center=${id}`, token).catch(() => []),
+      ]);
+      const count = reviews.length;
+      const sum = reviews.reduce((n, r) => n + r.rating, 0);
+      return detail.branches.map((branch) => ({
+        center,
+        branch,
+        open: openState(branch),
+        schedule: `${branch.days.length === 7 ? "Daily" : branch.days.join(", ")}, ${fmt(toMin(branch.open))} to ${fmt(toMin(branch.close))}`,
+        rating: count ? sum / count : null,
+        count,
+      }));
+    }),
+  );
+  return { cards: groups.flat(), services: s.services, vehicles: v.vehicles };
+}
+
 /* =========================================================
    Page: loads the data, lists the cards, opens the booking form
    ========================================================= */
@@ -433,50 +464,18 @@ const Centers_and_Booking = () => {
     if (!token) return;
     let cancelled = false;
 
-    (async () => {
-      try {
-        const [v, s, c] = await Promise.all([
-          api("/vehicles", token),
-          api("/services/active?limit=100", token),
-          api("/centers", token),
-        ]);
-
-        // one card per active branch of every center
-        const groups = await Promise.all(
-          c.centers.map(async (center) => {
-            const id = encodeURIComponent(center._id);
-            const [detail, reviews] = await Promise.all([
-              api(`/centers/${id}`, token),
-              api(`/reviews?center=${id}`, token).catch(() => []),
-            ]);
-            const count = reviews.length;
-            const sum = reviews.reduce((n, r) => n + r.rating, 0);
-            return detail.branches.map((branch) => ({
-              center,
-              branch,
-              open: openState(branch),
-              schedule: `${branch.days.length === 7 ? "Daily" : branch.days.join(", ")}, ${fmt(toMin(branch.open))} to ${fmt(toMin(branch.close))}`,
-              rating: count ? sum / count : null,
-              count,
-            }));
-          }),
-        );
-
-        if (!cancelled) {
-          setData({
-            cards: groups.flat(),
-            services: s.services,
-            vehicles: v.vehicles,
-          });
-          setStatus("ready");
-        }
-      } catch (err) {
-        if (!cancelled) {
-          setError(err.message);
-          setStatus("error");
-        }
-      }
-    })();
+    loadBookingData(token).then(
+      (loaded) => {
+        if (cancelled) return;
+        setData(loaded);
+        setStatus("ready");
+      },
+      (err) => {
+        if (cancelled) return;
+        setError(err.message);
+        setStatus("error");
+      },
+    );
 
     return () => {
       cancelled = true;
