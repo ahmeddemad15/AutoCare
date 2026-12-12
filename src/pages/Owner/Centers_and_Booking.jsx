@@ -1,74 +1,28 @@
 import { useEffect, useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { useAuth } from "../../context/Authentication/useAuth";
-import {
-  CentersGrid,
-  CentersToolbar,
-  DAY_NAMES,
-  GREEN,
-  RED,
-  ReviewsPanel,
-  SKY,
-  buildCards,
-  daysLabel,
-  fmtHour,
-  fmtMin,
-  ghostBtn,
-  openState,
-  pad,
-  panel,
-  panelTitle,
-  parseHM,
-  pill,
-  primaryBtn,
-  useCardFilters,
-} from "./Car_Card";
+import { validatePhone } from "../../context/Authentication/authValidation";
+import Car_Card from "./Car_Card";
 
-/* Backend routes used here:
-   GET  /centers?search=       approved centers
-   GET  /centers/:id           center (+ settings if exposed) and its active branches
-   GET  /reviews?center=:id    reviews of one center
-   GET  /services/active       service catalogue (with prices)
-   GET  /vehicles, POST /vehicles
-   POST /bookings
-   All validation is done in JavaScript. No HTML validation attributes are used. */
-
+/* Backend routes used (all need the bearer token):
+   GET /centers                 approved centers
+   GET /centers/:id             { center, branches } (active branches only)
+   GET /reviews?center=:id      reviews of one center
+   GET /services/active         service catalogue with prices
+   GET /vehicles                my vehicles
+   POST /bookings               create the booking
+   All validation is JavaScript. No HTML validation attributes. */
 const API = import.meta.env.VITE_API_URL || "http://localhost:3000/api";
+const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-// Only known resources and plain word / ObjectId segments may reach fetch,
-// so user input can never change the host or climb out of the API path.
-const RESOURCES = new Set([
-  "centers",
-  "reviews",
-  "services",
-  "vehicles",
-  "bookings",
-  "reminders",
-  "expenses",
-]);
-const SEGMENT = /^(?:[a-z-]+|[a-f\d]{24})$/i;
-
-function safeUrl(path) {
-  const cut = path.indexOf("?");
-  const route = cut === -1 ? path : path.slice(0, cut);
-  const query = cut === -1 ? "" : path.slice(cut + 1);
-  const parts = route.split("/").filter(Boolean);
-  if (!RESOURCES.has(parts[0]) || !parts.every((p) => SEGMENT.test(p))) {
-    throw new Error("Invalid request path.");
-  }
-  const search = new URLSearchParams(query).toString();
-  const encoded = parts.map((p) => encodeURIComponent(p)).join("/");
-  return `${API}/${encoded}${search ? `?${search}` : ""}`;
-}
-
-async function request(path, { method = "GET", token, body } = {}) {
+async function api(path, token, body) {
   let res;
   try {
-    res = await fetch(safeUrl(path), {
-      method,
+    res = await fetch(API + path, {
+      method: body ? "POST" : "GET",
       headers: {
-        ...(body && { "Content-Type": "application/json" }),
-        ...(token && { Authorization: `Bearer ${token}` }),
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
       },
       body: body && JSON.stringify(body),
     });
@@ -76,1081 +30,561 @@ async function request(path, { method = "GET", token, body } = {}) {
     throw new Error("Could not reach the server. Please try again.");
   }
   const data = await res.json().catch(() => ({}));
-  if (!res.ok)
-    throw new Error(data.message || `Request failed (${res.status}).`);
+  if (!res.ok) throw new Error(data.message || "Request failed.");
   return data;
 }
 
-/* ---------- form styles (the card / panel look is imported from Car_Card) ---------- */
-const label = "mb-1.5 block text-xs font-bold text-[#94A3B8]";
-const input =
-  "w-full bg-[#0F172A] border border-[#243c63] focus:outline-none focus:border-[#38BDF8] text-[#F0F9FF] rounded-xl px-3.5 py-2.5 text-sm font-semibold [color-scheme:dark]";
-const select = `${input} cb-select cursor-pointer appearance-none pe-10`;
-const errorText = "mt-1.5 text-xs font-bold text-red-400";
-const choice = (active) =>
-  `cursor-pointer rounded-xl border transition disabled:cursor-not-allowed disabled:opacity-40 ${
-    active
-      ? "border-[#7dd3fc] bg-gradient-to-b from-[#38BDF8] to-[#1D4ED8] text-white"
-      : "border-[#243c63] bg-[#142037] text-[#F0F9FF] enabled:hover:border-[#38BDF8]"
-  }`;
+/* ---------- time helpers ---------- */
+const toMin = (t) => {
+  const [h, m] = String(t).split(":").map(Number);
+  return h * 60 + (m || 0);
+};
+const pad = (n) => String(n).padStart(2, "0");
+const fmt = (min) =>
+  `${pad(Math.floor(min / 60) % 12 || 12)}:${pad(min % 60)} ${min >= 720 ? "PM" : "AM"}`;
 
-const PHONE_PATTERN = /^01[0125]\d{8}$/; // same rule as the register form
-const OIL_RECOMMEND_KM = 3000; // recommend an oil service when this close
+// one slot per hour, the last one starts an hour before closing
+function slotsOf(branch) {
+  const slots = [];
+  for (let t = toMin(branch.open); t + 60 <= toMin(branch.close); t += 60) {
+    slots.push({ label: fmt(t), min: t });
+  }
+  return slots;
+}
 
-/* ---------- helpers ---------- */
-const money = (n) => `${Number(n || 0).toLocaleString("en-US")} EGP`;
-const isNumber = (v) => String(v).trim() !== "" && Number.isFinite(Number(v));
+function openState(branch) {
+  const now = new Date();
+  const mins = now.getHours() * 60 + now.getMinutes();
+  const ok =
+    branch.days.includes(DAYS[now.getDay()]) &&
+    mins >= toMin(branch.open) &&
+    mins < toMin(branch.close);
+  return { ok, text: ok ? "Open now" : "Closed" };
+}
+
+// true when that day and time (minutes after midnight) is already behind us
+const hasPassed = (date, min) =>
+  new Date(`${date}T00:00`).getTime() + min * 60000 <= Date.now();
+
 const toISO = (d) =>
   `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const at = (iso, minutes) => {
-  const [y, m, d] = iso.split("-").map(Number);
-  return new Date(y, m - 1, d, 0, minutes).getTime();
-};
 
-const fmtDay = (ms) =>
-  new Date(ms).toLocaleDateString("en-US", {
+// today and the days after it
+function nextDays(count) {
+  const now = new Date();
+  return Array.from({ length: count }, (_, i) => {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i);
+    return { iso: toISO(d), dow: DAYS[d.getDay()], num: d.getDate(), i };
+  });
+}
+
+// "" when the day can be picked, otherwise the reason it can't
+function dayStatus(d, branch, slots) {
+  if (!branch.days.includes(d.dow)) return "Closed";
+  const last = slots[slots.length - 1];
+  return !last || hasPassed(d.iso, last.min) ? "Passed" : "";
+}
+
+/* ---------- booking validation ---------- */
+function validate(f, branch, slots) {
+  const e = {};
+  const day = new Date(`${f.date}T00:00`);
+  const slot = slots.find((s) => s.label === f.slot);
+
+  if (!f.vehicle) e.vehicle = "Choose a vehicle.";
+  if (f.services.length === 0) e.services = "Pick at least one service.";
+
+  if (!f.date) e.date = "Pick a date.";
+  else if (Number.isNaN(day.getTime())) e.date = "Enter a valid date.";
+  else if (!branch.days.includes(DAYS[day.getDay()]))
+    e.date = "The branch is closed on that day.";
+
+  if (!f.slot) e.slot = "Pick a time.";
+  else if (!e.date && slot && hasPassed(f.date, slot.min))
+    e.slot = "That time has passed. Pick a later one.";
+
+  const phone = validatePhone(f.phone);
+  if (phone) e.phone = phone;
+  if (f.problem.length > 200) e.problem = "Up to 200 characters.";
+  return e;
+}
+
+/* ---------- small ui pieces ---------- */
+const input =
+  "w-full rounded-xl border border-[#243c63] bg-[#0F172A] px-3.5 py-2.5 text-sm font-semibold text-[#F0F9FF] outline-none [color-scheme:dark] focus:border-[#38BDF8]";
+const choice = (on) =>
+  `cursor-pointer rounded-xl border text-sm font-bold transition disabled:cursor-not-allowed disabled:opacity-40 ${
+    on
+      ? "border-[#7dd3fc] bg-linear-to-r from-[#38BDF8] to-[#1D4ED8] text-white"
+      : "border-[#243c63] bg-[#0F172A] text-[#F0F9FF] enabled:hover:border-[#38BDF8]"
+  }`;
+
+const fmtDate = (iso) =>
+  new Date(`${iso}T00:00`).toLocaleDateString("en-US", {
     weekday: "short",
     month: "short",
     day: "numeric",
   });
-const fmtDateTime = (ms) => {
-  const d = new Date(ms);
-  return `${fmtDay(ms)} at ${fmtMin(d.getHours() * 60 + d.getMinutes())}`;
-};
 
-// one slot every hour; the last slot starts one hour before closing
-function buildSlots(open, close) {
-  const start = parseHM(open);
-  const end = parseHM(close);
-  const slots = [];
-  if (start === null || end === null) return slots;
-  for (let t = start; t + 60 <= end; t += 60)
-    slots.push({ label: fmtMin(t), minutes: t });
-  return slots;
-}
+const Panel = ({ title, error, children }) => (
+  <section className="rounded-2xl border border-[#243c63] bg-[#0F172A]/40 p-4">
+    <h4 className="mb-3 text-base font-extrabold">{title}</h4>
+    {children}
+    {error && <p className="mt-2 text-xs font-bold text-red-400">{error}</p>}
+  </section>
+);
 
-function buildDays(count) {
-  const base = new Date();
-  return Array.from({ length: count }, (_, i) => {
-    const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() + i);
-    return {
-      iso: toISO(d),
-      dow: DAY_NAMES[d.getDay()],
-      day: d.getDate(),
-      isToday: i === 0,
-    };
+const Field = ({ label, error, children }) => (
+  <div>
+    <p className="mb-1.5 text-xs font-bold text-[#94A3B8]">{label}</p>
+    {children}
+    {error && <p className="mt-1 text-xs font-bold text-red-400">{error}</p>}
+  </div>
+);
+
+/* =========================================================
+   Booking form (modal; full screen on phones)
+   ========================================================= */
+function BookingModal({ card, vehicles, services, onClose, onBooked }) {
+  const { token, user } = useAuth();
+  const { center, branch } = card;
+
+  const [f, setF] = useState({
+    vehicle: vehicles[0]?._id || "",
+    services: [],
+    date: "",
+    slot: "",
+    phone: user?.phone || "",
+    problem: "",
   });
-}
-
-/* =========================================================
-   Booking modal
-   ========================================================= */
-/* ---------- booking validation (pure, no component state) ---------- */
-const BOOKING_RULES = [
-  ["branch", (f) => !f.branchId, "Choose a branch."],
-  ["vehicle", (f) => !f.vehicleId, "Choose or add a vehicle."],
-  ["services", (f) => f.serviceIds.length === 0, "Pick at least one service."],
-  ["problem", (f) => f.problem.length > 200, "Up to 200 characters."],
-  ["date", (f) => !f.date, "Pick a day."],
-  ["slot", (f) => !f.slot, "Pick a time."],
-  [
-    "phone",
-    (f) => !PHONE_PATTERN.test(f.phone.trim()),
-    "Enter a valid Egyptian mobile number, like 01012345678.",
-  ],
-];
-
-function validateBooking(f) {
-  return Object.fromEntries(
-    BOOKING_RULES.filter(([, isBad]) => isBad(f)).map(([key, , msg]) => [
-      key,
-      msg,
-    ]),
-  );
-}
-
-function vehicleNameError(name) {
-  if (!name) return "Enter the make and model.";
-  if (!/[A-Za-z]/.test(name)) return "Write the name in English letters.";
-  if (name.length > 100) return "Up to 100 characters.";
-  return "";
-}
-
-function vehicleYearError(value) {
-  const year = Number(value);
-  const maxYear = new Date().getFullYear() + 1;
-  const valid = Number.isInteger(year) && year >= 1980 && year <= maxYear;
-  return valid ? "" : `Enter a year between 1980 and ${maxYear}.`;
-}
-
-function vehiclePlateError(plate) {
-  if (!plate) return "Enter the plate number.";
-  if (plate.length > 20) return "Up to 20 characters.";
-  return "";
-}
-
-function vehicleOdometerError(value) {
-  const valid = isNumber(value) && Number(value) >= 0;
-  return valid ? "" : "Enter the current odometer in km.";
-}
-
-function validateNewVehicle(nv) {
-  const checks = {
-    name: vehicleNameError(nv.name.trim()),
-    year: vehicleYearError(nv.year),
-    plate: vehiclePlateError(nv.plate.trim()),
-    odometerKm: vehicleOdometerError(nv.odometerKm),
-  };
-  return Object.fromEntries(Object.entries(checks).filter(([, msg]) => msg));
-}
-
-/* ---------- booking helpers ---------- */
-function cancellationNote(settings, apptAt) {
-  if (settings?.allowCancellation === false) {
-    return "This center does not allow cancellation. ";
-  }
-  if (!apptAt) return "";
-  const hours = settings?.cancellationDeadlineHours ?? 0;
-  return `Free cancellation until ${fmtDateTime(apptAt - hours * 36e5)} (${hours} hours before). `;
-}
-
-// slots that start before "now + the center's notice period" can't be booked
-const isTooSoon = (iso, minutes, noticeHours) =>
-  at(iso, minutes) <= Date.now() + noticeHours * 36e5;
-const wantsOil = (s) => /oil/i.test(`${s.name} ${s.category}`);
-const closedDays = (branch) =>
-  DAY_NAMES.filter((d) => !(branch.days || []).includes(d));
-
-// "Closed", "Too soon" or "" for one day button
-function dayStatus(d, branch, slots, tooEarly) {
-  if (!(branch.days || []).includes(d.dow)) return "Closed";
-  const last = slots[slots.length - 1];
-  return !last || tooEarly(d.iso, last.minutes) ? "Too soon" : "";
-}
-
-/* =========================================================
-   Booking modal pieces
-   ========================================================= */
-function BranchInfo({ branch }) {
-  const state = openState(branch);
-  const closed = closedDays(branch);
-  return (
-    <div className="mt-3 rounded-xl border border-sky-400/25 bg-sky-400/10 p-3 text-xs leading-relaxed text-sky-200">
-      <p className="flex flex-wrap items-center gap-2">
-        <span className={`${pill} ${state.ok ? GREEN : RED}`}>
-          {state.text}
-        </span>
-        <span className="font-bold">
-          {daysLabel(branch.days)}, {fmtHour(branch.open)} to{" "}
-          {fmtHour(branch.close)}
-        </span>
-        {closed.length > 0 && (
-          <span className="text-sky-300/80">Closed {closed.join(", ")}</span>
-        )}
-      </p>
-      <p className="mt-1.5">
-        {branch.address}.{branch.phone ? ` Phone ${branch.phone}.` : ""}
-        {branch.manager ? ` Branch manager: ${branch.manager}.` : ""}
-      </p>
-    </div>
-  );
-}
-
-function BranchSection({ center, branch, branchId, error, onChange }) {
-  return (
-    <section className={panel}>
-      <h4 className={panelTitle}>Center and branch</h4>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div>
-          <span className={label}>Service center</span>
-          <div className={input}>{center.name}</div>
-        </div>
-        <label className="block">
-          <span className={label}>Branch</span>
-          <select
-            value={branchId}
-            onChange={(e) => onChange(e.target.value)}
-            disabled={center.branches.length === 0}
-            className={select}
-          >
-            <option value="">Select a branch</option>
-            {center.branches.map((b) => (
-              <option key={b._id} value={b._id}>
-                {b.name}
-              </option>
-            ))}
-          </select>
-          {error && <span className={`${errorText} block`}>{error}</span>}
-        </label>
-      </div>
-
-      {center.branches.length === 0 && (
-        <p className="mt-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-300">
-          This center has no active branch right now, so it can’t take bookings
-          yet.
-        </p>
-      )}
-
-      {branch && <BranchInfo branch={branch} />}
-    </section>
-  );
-}
-
-function VehicleField({
-  text,
-  placeholder,
-  hint,
-  numeric,
-  value,
-  error,
-  onChange,
-}) {
-  return (
-    <label className="block">
-      <span className={label}>{text}</span>
-      <input
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        inputMode={numeric ? "numeric" : undefined}
-        placeholder={placeholder}
-        className={input}
-      />
-      {hint && (
-        <span className="mt-1 block text-[11px] text-[#94A3B8]">{hint}</span>
-      )}
-      {error && <span className={`${errorText} block`}>{error}</span>}
-    </label>
-  );
-}
-
-const EMPTY_VEHICLE = { name: "", year: "", plate: "", odometerKm: "" };
-
-function AddVehicleForm({ canCancel, onCreated, onCancel }) {
-  const { token } = useAuth();
-  const [nv, setNv] = useState(EMPTY_VEHICLE);
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
+  const [serverError, setServerError] = useState("");
+  const [more, setMore] = useState(false);
 
-  const field = (key, props) => (
-    <VehicleField
-      {...props}
-      value={nv[key]}
-      error={errors[key]}
-      onChange={(v) => setNv((c) => ({ ...c, [key]: v }))}
-    />
-  );
+  const set = (patch) => setF((c) => ({ ...c, ...patch }));
+  const slots = slotsOf(branch);
+  const chosen = services.filter((s) => f.services.includes(s._id));
+  const total = chosen.reduce((sum, s) => sum + s.price, 0);
+  const vehicle = vehicles.find((v) => v._id === f.vehicle);
 
-  async function save() {
-    const found = validateNewVehicle(nv);
+  const toggle = (id) =>
+    set({
+      services: f.services.includes(id)
+        ? f.services.filter((x) => x !== id)
+        : [...f.services, id],
+    });
+
+  async function submit() {
+    const found = validate(f, branch, slots);
     setErrors(found);
     if (Object.keys(found).length) return;
 
     setSaving(true);
+    setServerError("");
     try {
-      const { vehicle } = await request("/vehicles", {
-        method: "POST",
-        token,
-        body: {
-          name: nv.name.trim(),
-          year: Number(nv.year),
-          plate: nv.plate.trim(),
-          odometerKm: Number(nv.odometerKm),
-        },
+      const { booking } = await api("/bookings", token, {
+        center: center._id,
+        branch: branch._id,
+        vehicle: f.vehicle,
+        services: f.services,
+        appointmentDate: f.date,
+        timeSlot: f.slot,
+        contactPhone: f.phone.trim(),
+        problemDescription: f.problem.trim(),
+        estimatedTotal: total,
       });
-      onCreated(vehicle);
+      onBooked(booking, center);
     } catch (err) {
-      setErrors({ server: err.message });
+      setServerError(err.message);
       setSaving(false);
     }
   }
 
   return (
-    <div className="mt-3 space-y-3 rounded-xl border border-dashed border-[#35507f] p-4">
-      <div className="grid gap-3 sm:grid-cols-2">
-        {field("name", {
-          text: "Make and model",
-          placeholder: "Nissan Sunny",
-          hint: "English letters only, up to 100 characters.",
-        })}
-        {field("year", { text: "Year", placeholder: "2022", numeric: true })}
-        {field("plate", {
-          text: "Plate number",
-          placeholder: "ABC 1234",
-          hint: "One active car per plate on your account.",
-        })}
-        {field("odometerKm", {
-          text: "Odometer (km)",
-          placeholder: "45000",
-          numeric: true,
-        })}
-      </div>
-      {errors.server && <p className={errorText}>{errors.server}</p>}
-      <div className="flex justify-end gap-2.5">
-        {canCancel && (
-          <button type="button" onClick={onCancel} className={ghostBtn}>
-            Cancel
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={save}
-          disabled={saving}
-          className={primaryBtn}
-        >
-          {saving ? "Saving..." : "Save vehicle"}
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function VehicleChoice({ vehicle, active, onPick }) {
-  return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={onPick}
-      className={`${choice(active)} p-3 text-start`}
-    >
-      <span className="block text-sm font-extrabold">{vehicle.name}</span>
-      <span className="font-num block text-xs opacity-80">
-        {vehicle.plate}, {Number(vehicle.odometerKm).toLocaleString("en-US")} km
-      </span>
-      <span className="block text-xs font-bold opacity-90">
-        Oil change due in{" "}
-        {Number(vehicle.oilKmRemaining ?? 0).toLocaleString("en-US")} km
-      </span>
-    </button>
-  );
-}
-
-function VehicleSection({ vehicles, selectedId, error, onSelect, onCreated }) {
-  const [adding, setAdding] = useState(vehicles.length === 0);
-
-  const created = (vehicle) => {
-    onCreated(vehicle);
-    setAdding(false);
-  };
-
-  return (
-    <section className={panel}>
-      <h4 className={panelTitle}>Vehicle</h4>
-      {vehicles.length > 0 && (
-        <div className="grid gap-3 sm:grid-cols-3">
-          {vehicles.map((v) => (
-            <VehicleChoice
-              key={v._id}
-              vehicle={v}
-              active={v._id === selectedId}
-              onPick={() => onSelect(v._id)}
-            />
-          ))}
-          {!adding && (
-            <button
-              type="button"
-              onClick={() => setAdding(true)}
-              className="cursor-pointer rounded-xl border border-dashed border-[#35507f] p-3 text-start text-[#38BDF8] hover:border-[#38BDF8]"
-            >
-              <span className="block text-sm font-extrabold">
-                + Add new vehicle
-              </span>
-              <span className="block text-xs text-[#94A3B8]">
-                Takes 20 seconds
-              </span>
-            </button>
-          )}
-        </div>
-      )}
-      {error && <p className={errorText}>{error}</p>}
-
-      {adding && (
-        <AddVehicleForm
-          canCancel={vehicles.length > 0}
-          onCreated={created}
-          onCancel={() => setAdding(false)}
-        />
-      )}
-    </section>
-  );
-}
-
-function ServiceChoice({ service, active, recommendedFor, onToggle }) {
-  return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={onToggle}
-      className={`${choice(active)} flex w-full items-center justify-between gap-4 px-4 py-3 text-start`}
-    >
-      <span>
-        <span className="flex flex-wrap items-center gap-2 text-sm font-extrabold">
-          {service.name}
-          {recommendedFor && (
-            <span className={`${pill} ${SKY} !py-0.5 text-[11px]`}>
-              Recommended for {recommendedFor}
-            </span>
-          )}
-        </span>
-        <span
-          className={`block text-xs ${active ? "text-white/80" : "text-[#94A3B8]"}`}
-        >
-          <span className="capitalize">{service.category}</span>
-          {service.description ? `. ${service.description}` : ""}
-        </span>
-      </span>
-      <span className="font-num shrink-0 text-sm font-black">
-        {money(service.price)}
-      </span>
-    </button>
-  );
-}
-
-function ServicesSection({
-  services,
-  selectedIds,
-  vehicle,
-  oilSoon,
-  problem,
-  errors,
-  onToggle,
-  onProblem,
-}) {
-  return (
-    <section className={panel}>
-      <h4 className={panelTitle}>Services needed</h4>
-      <p className="mb-3 text-xs text-[#94A3B8]">
-        Pick one or more. The center confirms the final price after inspection.
-      </p>
-
-      {services.length === 0 ? (
-        <p className="text-sm text-[#94A3B8]">
-          No services are available right now.
-        </p>
-      ) : (
-        <div className="space-y-2.5">
-          {services.map((s) => (
-            <ServiceChoice
-              key={s._id}
-              service={s}
-              active={selectedIds.includes(s._id)}
-              recommendedFor={oilSoon && wantsOil(s) ? vehicle.name : ""}
-              onToggle={() => onToggle(s._id)}
-            />
-          ))}
-        </div>
-      )}
-      {errors.services && <p className={errorText}>{errors.services}</p>}
-
-      <label className="mt-4 block">
-        <span className="flex items-center justify-between">
-          <span className={label}>Describe the problem (optional)</span>
-          <span className="font-num text-[11px] text-[#94A3B8]">
-            {problem.length}/200
-          </span>
-        </span>
-        <textarea
-          rows="3"
-          value={problem}
-          onChange={(e) => onProblem(e.target.value)}
-          placeholder="Anything we should know about your car?"
-          className={`${input} resize-y`}
-        />
-        {errors.problem && (
-          <span className={`${errorText} block`}>{errors.problem}</span>
-        )}
-      </label>
-    </section>
-  );
-}
-
-function DayButton({ day, status, selected, onPick }) {
-  return (
-    <button
-      type="button"
-      disabled={status !== ""}
-      aria-pressed={selected}
-      onClick={onPick}
-      className={`${choice(selected)} font-num flex w-[68px] flex-col items-center px-2 py-2 text-xs font-bold`}
-    >
-      <span>{day.isToday ? "Today" : day.dow}</span>
-      <span className="text-lg font-black">{day.day}</span>
-      {status && <span className="text-[10px] font-semibold">{status}</span>}
-    </button>
-  );
-}
-
-function SlotPicker({ slots, branch, date, slot, error, tooEarly, onPick }) {
-  const lastLabel = slots.length ? slots[slots.length - 1].label : "-";
-  return (
-    <>
-      {slots.length === 0 ? (
-        <p className="mt-3 text-sm text-amber-300">
-          This branch has no bookable hours.
-        </p>
-      ) : (
-        <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-          {slots.map((s) => (
-            <button
-              key={s.label}
-              type="button"
-              disabled={tooEarly(date, s.minutes)}
-              aria-pressed={slot === s.label}
-              onClick={() => onPick(s.label)}
-              className={`${choice(slot === s.label)} font-num px-3 py-3 text-sm font-bold`}
-            >
-              {s.label}
-            </button>
-          ))}
-        </div>
-      )}
-      {error && <p className={errorText}>{error}</p>}
-      <p className="mt-3 text-[11px] text-[#94A3B8]">
-        Last slot starts at {lastLabel}; the branch closes at{" "}
-        {fmtHour(branch.close)}. If the branch is full on this day, you’ll be
-        told when you confirm.
-      </p>
-    </>
-  );
-}
-
-function DateTimeSection({
-  branch,
-  slots,
-  days,
-  notice,
-  form,
-  errors,
-  moreDays,
-  tooEarly,
-  onPickDay,
-  onPickSlot,
-  onToggleMore,
-}) {
-  return (
-    <section className={panel}>
-      <h4 className={panelTitle}>Date and time</h4>
-      {!branch ? (
-        <p className="text-sm text-[#94A3B8]">Choose a branch first.</p>
-      ) : (
-        <>
-          <p className="mb-3 text-xs text-[#94A3B8]">
-            {notice > 0 ? `This center needs ${notice} hours notice. ` : ""}
-            Open days come from the branch schedule.
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {days.map((d) => (
-              <DayButton
-                key={d.iso}
-                day={d}
-                status={dayStatus(d, branch, slots, tooEarly)}
-                selected={form.date === d.iso}
-                onPick={() => onPickDay(d.iso)}
-              />
-            ))}
-            <button
-              type="button"
-              onClick={onToggleMore}
-              className="w-[68px] cursor-pointer rounded-xl border border-[#243c63] bg-[#142037] text-xs font-bold text-[#94A3B8] hover:text-white"
-            >
-              {moreDays ? "Less" : "More"}
-            </button>
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/70 sm:p-6">
+      <div className="mx-auto min-h-full max-w-5xl bg-[#142037] p-4 sm:min-h-0 sm:rounded-2xl sm:border sm:border-[#243c63] sm:p-6">
+        <div className="mb-5 flex items-start justify-between gap-3">
+          <div>
+            <h3 className="text-xl font-black">Book at {center.name}</h3>
+            <p className="text-sm text-[#94A3B8]">
+              {branch.name}, {branch.address}
+            </p>
           </div>
-          {errors.date && <p className={errorText}>{errors.date}</p>}
-
-          {form.date && (
-            <SlotPicker
-              slots={slots}
-              branch={branch}
-              date={form.date}
-              slot={form.slot}
-              error={errors.slot}
-              tooEarly={tooEarly}
-              onPick={onPickSlot}
-            />
-          )}
-        </>
-      )}
-    </section>
-  );
-}
-
-function ContactSection({ phone, error, onChange }) {
-  return (
-    <section className={panel}>
-      <h4 className={panelTitle}>Contact</h4>
-      <label className="block">
-        <span className={label}>Mobile number</span>
-        <input
-          value={phone}
-          onChange={(e) => onChange(e.target.value)}
-          inputMode="tel"
-          placeholder="01012345678"
-          className={input}
-        />
-        {error && <span className={`${errorText} block`}>{error}</span>}
-      </label>
-    </section>
-  );
-}
-
-function SummaryServices({ chosen }) {
-  if (chosen.length === 0) {
-    return <p className="text-[#94A3B8]">No services selected</p>;
-  }
-  return chosen.map((s) => (
-    <div key={s._id} className="flex justify-between gap-3">
-      <span>{s.name}</span>
-      <span className="font-num font-bold">{money(s.price)}</span>
-    </div>
-  ));
-}
-
-function ConfirmationNote({ settings, cancelNote }) {
-  const auto = settings.automaticConfirmation;
-  return (
-    <>
-      <span
-        className={`${pill} inline-block ${auto ? GREEN : "border-amber-500/40 bg-amber-500/10 text-amber-300"}`}
-      >
-        {auto ? "Confirmed instantly" : "The center confirms your slot"}
-      </span>
-      <p className="text-[11px] leading-relaxed text-[#94A3B8]">
-        {cancelNote}
-        Final price is confirmed after inspection.
-      </p>
-    </>
-  );
-}
-
-function BookingSummary({
-  center,
-  branch,
-  vehicle,
-  apptAt,
-  chosen,
-  total,
-  settings,
-  cancelNote,
-  serverError,
-  submitting,
-  onClose,
-}) {
-  return (
-    <aside className="lg:sticky lg:top-0 lg:self-start">
-      <div className="cb-summary space-y-3 rounded-2xl border border-[#38BDF8]/60 p-5">
-        <h4 className="text-base font-extrabold">Booking summary</h4>
-        <div>
-          <p className="text-sm font-bold leading-snug">{center.name}</p>
-          <p className="text-xs text-[#94A3B8]">
-            {branch ? `${branch.name} branch` : "No branch selected"}
-          </p>
-        </div>
-        <div className="border-t border-[#243c63] pt-3 text-xs">
-          <p className="text-[#94A3B8]">Vehicle</p>
-          <p className="font-bold">
-            {vehicle ? `${vehicle.name} (${vehicle.plate})` : "Not selected"}
-          </p>
-        </div>
-        <div className="text-xs">
-          <p className="text-[#94A3B8]">When</p>
-          <p className="font-bold">
-            {apptAt ? fmtDateTime(apptAt) : "Not selected"}
-          </p>
-        </div>
-        <div className="space-y-1 border-t border-[#243c63] pt-3 text-xs">
-          <SummaryServices chosen={chosen} />
-        </div>
-        <div className="flex items-baseline justify-between border-t border-[#243c63] pt-3">
-          <span className="text-xs font-bold text-[#94A3B8]">
-            Estimated total
-          </span>
-          <span className="font-num text-xl font-black text-[#22D3EE]">
-            {money(total)}
-          </span>
-        </div>
-
-        {settings && (
-          <ConfirmationNote settings={settings} cancelNote={cancelNote} />
-        )}
-
-        {serverError && (
-          <p className="rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-xs font-bold text-red-300">
-            {serverError}
-          </p>
-        )}
-        <button
-          type="submit"
-          disabled={submitting || center.branches.length === 0}
-          className={`${primaryBtn} w-full !py-3`}
-        >
-          {submitting ? "Sending..." : "Confirm booking"}
-        </button>
-        <button
-          type="button"
-          onClick={onClose}
-          className={`${ghostBtn} w-full !py-3`}
-        >
-          Cancel
-        </button>
-      </div>
-    </aside>
-  );
-}
-
-/* =========================================================
-   Booking modal
-   ========================================================= */
-function BookingModal({
-  card,
-  vehicles,
-  setVehicles,
-  services,
-  initialVehicleId,
-  onClose,
-  onBooked,
-}) {
-  const { token, user } = useAuth();
-  const { center } = card;
-  const settings = center.settings; // only there when the backend exposes it
-
-  const [f, setF] = useState({
-    branchId: card.branch._id,
-    vehicleId: initialVehicleId || vehicles[0]?._id || "",
-    serviceIds: [],
-    problem: "",
-    date: "",
-    slot: "",
-    phone: user?.phone || "",
-  });
-  const set = (patch) => setF((c) => ({ ...c, ...patch }));
-
-  const [moreDays, setMoreDays] = useState(false);
-  const [submitted, setSubmitted] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [serverError, setServerError] = useState("");
-
-  useEffect(() => {
-    const onKey = (e) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
-  /* ---------- derived ---------- */
-  const branch = center.branches.find((b) => b._id === f.branchId);
-  const vehicle = vehicles.find((v) => v._id === f.vehicleId);
-  const chosen = services.filter((s) => f.serviceIds.includes(s._id));
-  const total = chosen.reduce((sum, s) => sum + (Number(s.price) || 0), 0);
-
-  const slots = branch ? buildSlots(branch.open, branch.close) : [];
-  const notice = settings?.advanceBookingHours ?? 0;
-  const tooEarly = (iso, minutes) => isTooSoon(iso, minutes, notice);
-  const days = buildDays(14).slice(0, moreDays ? 14 : 7);
-
-  const slotMinutes = slots.find((s) => s.label === f.slot)?.minutes;
-  const apptAt =
-    f.date && slotMinutes !== undefined ? at(f.date, slotMinutes) : null;
-  const oilSoon = vehicle && Number(vehicle.oilKmRemaining) <= OIL_RECOMMEND_KM;
-  const errors = submitted ? validateBooking(f) : {};
-
-  /* ---------- actions ---------- */
-  async function submit(event) {
-    event.preventDefault();
-    setSubmitted(true);
-    setServerError("");
-    if (Object.keys(validateBooking(f)).length) return;
-
-    setSubmitting(true);
-    try {
-      const { booking } = await request("/bookings", {
-        method: "POST",
-        token,
-        body: {
-          center: center._id,
-          branch: f.branchId,
-          vehicle: f.vehicleId,
-          services: f.serviceIds,
-          appointmentDate: f.date,
-          timeSlot: f.slot,
-          contactPhone: f.phone.trim(),
-          problemDescription: f.problem.trim(),
-          estimatedTotal: total,
-        },
-      });
-      onBooked(booking, center);
-    } catch (err) {
-      setServerError(err.message);
-      setSubmitting(false);
-    }
-  }
-
-  const toggleService = (id) =>
-    set({
-      serviceIds: f.serviceIds.includes(id)
-        ? f.serviceIds.filter((x) => x !== id)
-        : [...f.serviceIds, id],
-    });
-
-  const vehicleCreated = (created) => {
-    setVehicles((list) => [created, ...list]);
-    set({ vehicleId: created._id });
-  };
-
-  /* ---------- render ---------- */
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[#080d1a]/80 p-3 backdrop-blur-sm md:items-center md:p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Book a service appointment"
-    >
-      <div className="max-h-[94vh] w-full max-w-5xl overflow-y-auto rounded-2xl border border-[#243c63] bg-[#142037] p-5 text-[#F0F9FF] shadow-2xl md:p-6">
-        <div className="mb-5 flex items-center justify-between gap-3">
-          <h3 className="text-xl font-black">Book a service appointment</h3>
-          <button type="button" onClick={onClose} className={ghostBtn}>
-            Close
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="cursor-pointer text-2xl text-[#94A3B8] hover:text-white"
+          >
+            ✕
           </button>
         </div>
 
-        <form
-          onSubmit={submit}
-          noValidate
-          className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]"
-        >
+        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
+          {/* left: what and when */}
           <div className="space-y-5">
-            <BranchSection
-              center={center}
-              branch={branch}
-              branchId={f.branchId}
-              error={errors.branch}
-              onChange={(id) => set({ branchId: id, date: "", slot: "" })}
-            />
+            <Panel title="Vehicle" error={errors.vehicle}>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {vehicles.map((v) => (
+                  <button
+                    key={v._id}
+                    type="button"
+                    aria-pressed={f.vehicle === v._id}
+                    onClick={() => set({ vehicle: v._id })}
+                    className={`${choice(f.vehicle === v._id)} p-3 text-start`}
+                  >
+                    <span className="block font-extrabold">{v.name}</span>
+                    <span className="block text-xs font-normal opacity-80">
+                      {v.plate}, {Number(v.odometerKm).toLocaleString("en-US")}{" "}
+                      km
+                    </span>
+                    <span className="block text-xs">
+                      Oil change due in{" "}
+                      {Number(v.oilKmRemaining ?? 0).toLocaleString("en-US")} km
+                    </span>
+                  </button>
+                ))}
+                <Link
+                  to="/Owner/Dashboard"
+                  className="rounded-xl border border-dashed border-[#35507f] p-3 text-[#38BDF8] hover:border-[#38BDF8]"
+                >
+                  <span className="block text-sm font-extrabold">
+                    + Add new vehicle
+                  </span>
+                  <span className="block text-xs text-[#94A3B8]">
+                    Go to the dashboard to add one
+                  </span>
+                </Link>
+              </div>
+            </Panel>
 
-            <ReviewsPanel reviews={center.reviews} />
+            <Panel title="Services" error={errors.services}>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {services.map((s) => (
+                  <button
+                    key={s._id}
+                    type="button"
+                    aria-pressed={f.services.includes(s._id)}
+                    onClick={() => toggle(s._id)}
+                    className={`${choice(f.services.includes(s._id))} flex justify-between gap-3 px-4 py-3 text-start`}
+                  >
+                    <span>{s.name}</span>
+                    <span className="shrink-0">{s.price} EGP</span>
+                  </button>
+                ))}
+              </div>
+              {services.length === 0 && (
+                <p className="text-sm text-[#94A3B8]">
+                  No services are available right now.
+                </p>
+              )}
+            </Panel>
 
-            <VehicleSection
-              vehicles={vehicles}
-              selectedId={f.vehicleId}
-              error={errors.vehicle}
-              onSelect={(id) => set({ vehicleId: id })}
-              onCreated={vehicleCreated}
-            />
+            <Panel title="Date and time" error={errors.date || errors.slot}>
+              <p className="mb-2 text-xs text-[#94A3B8]">
+                Open days come from the branch schedule.
+              </p>
+              <div className="grid grid-cols-4 gap-2 sm:grid-cols-7">
+                {nextDays(more ? 14 : 7).map((d) => {
+                  const status = dayStatus(d, branch, slots);
+                  return (
+                    <button
+                      key={d.iso}
+                      type="button"
+                      disabled={status !== ""}
+                      aria-pressed={f.date === d.iso}
+                      onClick={() => set({ date: d.iso, slot: "" })}
+                      className={`${choice(f.date === d.iso)} flex flex-col items-center px-1 py-2 text-xs`}
+                    >
+                      <span>{d.i === 0 ? "Today" : d.dow}</span>
+                      <span className="text-lg font-black">{d.num}</span>
+                      <span className="h-3.5 text-[10px] font-semibold">
+                        {status}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              <button
+                type="button"
+                onClick={() => setMore(!more)}
+                className="mt-2 cursor-pointer rounded-full border border-[#243c63] px-4 py-1 text-xs font-bold text-[#94A3B8] hover:text-white"
+              >
+                {more ? "Less" : "More"}
+              </button>
 
-            <ServicesSection
-              services={services}
-              selectedIds={f.serviceIds}
-              vehicle={vehicle}
-              oilSoon={oilSoon}
-              problem={f.problem}
-              errors={errors}
-              onToggle={toggleService}
-              onProblem={(v) => set({ problem: v })}
-            />
-
-            <DateTimeSection
-              branch={branch}
-              slots={slots}
-              days={days}
-              notice={notice}
-              form={f}
-              errors={errors}
-              moreDays={moreDays}
-              tooEarly={tooEarly}
-              onPickDay={(iso) => set({ date: iso, slot: "" })}
-              onPickSlot={(label) => set({ slot: label })}
-              onToggleMore={() => setMoreDays((v) => !v)}
-            />
-
-            <ContactSection
-              phone={f.phone}
-              error={errors.phone}
-              onChange={(v) => set({ phone: v })}
-            />
+              {f.date && (
+                <div className="mt-4 grid grid-cols-3 gap-2 sm:grid-cols-4">
+                  {slots.map((s) => (
+                    <button
+                      key={s.label}
+                      type="button"
+                      disabled={hasPassed(f.date, s.min)}
+                      aria-pressed={f.slot === s.label}
+                      onClick={() => set({ slot: s.label })}
+                      className={`${choice(f.slot === s.label)} px-1 py-2.5`}
+                    >
+                      {s.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </Panel>
           </div>
 
-          <BookingSummary
-            center={center}
-            branch={branch}
-            vehicle={vehicle}
-            apptAt={apptAt}
-            chosen={chosen}
-            total={total}
-            settings={settings}
-            cancelNote={cancellationNote(settings, apptAt)}
-            serverError={serverError}
-            submitting={submitting}
-            onClose={onClose}
-          />
-        </form>
+          {/* right: contact details and summary, stays in view on desktop */}
+          <aside className="space-y-4 lg:sticky lg:top-0 lg:self-start">
+            <Panel title="Your details">
+              <div className="space-y-3">
+                <Field label="Mobile number" error={errors.phone}>
+                  <input
+                    value={f.phone}
+                    onChange={(e) => set({ phone: e.target.value })}
+                    inputMode="tel"
+                    placeholder="01012345678"
+                    className={input}
+                  />
+                </Field>
+                <Field
+                  label={`Problem, optional (${f.problem.length}/200)`}
+                  error={errors.problem}
+                >
+                  <textarea
+                    rows="3"
+                    value={f.problem}
+                    onChange={(e) => set({ problem: e.target.value })}
+                    className={`${input} resize-y`}
+                  />
+                </Field>
+              </div>
+            </Panel>
+
+            <Panel title="Summary">
+              <div className="space-y-2 text-sm">
+                <p>
+                  <span className="text-[#94A3B8]">Vehicle: </span>
+                  {vehicle
+                    ? `${vehicle.name} (${vehicle.plate})`
+                    : "Not selected"}
+                </p>
+                <p>
+                  <span className="text-[#94A3B8]">When: </span>
+                  {f.date && f.slot
+                    ? `${fmtDate(f.date)}, ${f.slot}`
+                    : "Not selected"}
+                </p>
+                <div className="border-t border-[#243c63] pt-2">
+                  {chosen.length === 0 && (
+                    <p className="text-[#94A3B8]">No services selected</p>
+                  )}
+                  {chosen.map((s) => (
+                    <p key={s._id} className="flex justify-between gap-3">
+                      <span>{s.name}</span>
+                      <span>{s.price} EGP</span>
+                    </p>
+                  ))}
+                </div>
+                <p className="flex items-baseline justify-between border-t border-[#243c63] pt-2">
+                  <span className="text-xs text-[#94A3B8]">
+                    Estimated total
+                  </span>
+                  <span className="text-xl font-black text-[#22D3EE]">
+                    {total} EGP
+                  </span>
+                </p>
+              </div>
+
+              {serverError && (
+                <p className="mt-3 rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-sm font-bold text-red-300">
+                  {serverError}
+                </p>
+              )}
+              <button
+                type="button"
+                onClick={submit}
+                disabled={saving}
+                className={`${choice(true)} mt-3 w-full px-6 py-3`}
+              >
+                {saving ? "Sending..." : "Confirm booking"}
+              </button>
+            </Panel>
+          </aside>
+        </div>
       </div>
     </div>
   );
 }
 
 /* =========================================================
-   Page
+   Page: loads the data, lists the cards, opens the booking form
    ========================================================= */
-const Centers_Booking = () => {
+const Centers_and_Booking = () => {
   const { token } = useAuth();
-  const location = useLocation();
-
+  const [data, setData] = useState({ cards: [], services: [], vehicles: [] });
+  const [status, setStatus] = useState("loading"); // loading | ready | error
+  const [error, setError] = useState("");
   const [search, setSearch] = useState("");
-  const [query, setQuery] = useState("");
-
-  const [vehicles, setVehicles] = useState([]);
-  const [services, setServices] = useState([]);
-  const [pickedVehicle, setPickedVehicle] = useState(
-    location.state?.vehicleId || "",
-  );
-  const [result, setResult] = useState({ key: null, centers: [], error: "" });
+  const [openOnly, setOpenOnly] = useState(false);
   const [selected, setSelected] = useState(null);
-  const [banner, setBanner] = useState(null); // { text, ref }
+  const [banner, setBanner] = useState(null);
 
-  const loading = result.key !== query;
-  const vehicleId = pickedVehicle || vehicles[0]?._id || "";
-
-  // wait a little after typing before asking the server
-  useEffect(() => {
-    const timer = setTimeout(() => setQuery(search.trim()), 350);
-    return () => clearTimeout(timer);
-  }, [search]);
-
-  // vehicles + service catalogue, once
-  useEffect(() => {
-    if (!token) return;
-    request("/vehicles", { token })
-      .then((d) => setVehicles(d.vehicles || []))
-      .catch(() => {});
-    request("/services/active?limit=100", { token })
-      .then((d) => setServices(d.services || []))
-      .catch(() => {});
-  }, [token]);
-
-  // centers with their branches and reviews
   useEffect(() => {
     if (!token) return;
     let cancelled = false;
 
-    void (async () => {
+    (async () => {
       try {
-        const { centers = [] } = await request(
-          `/centers${query ? `?search=${encodeURIComponent(query)}` : ""}`,
-          { token },
-        );
-        const full = await Promise.all(
-          centers.map(async (c) => {
+        const [v, s, c] = await Promise.all([
+          api("/vehicles", token),
+          api("/services/active?limit=100", token),
+          api("/centers", token),
+        ]);
+
+        // one card per active branch of every center
+        const groups = await Promise.all(
+          c.centers.map(async (center) => {
+            const id = encodeURIComponent(center._id);
             const [detail, reviews] = await Promise.all([
-              request(`/centers/${encodeURIComponent(c._id)}`, { token }).catch(
-                () => ({}),
-              ),
-              request(`/reviews?center=${encodeURIComponent(c._id)}`).catch(
-                () => [],
-              ),
+              api(`/centers/${id}`, token),
+              api(`/reviews?center=${id}`, token).catch(() => []),
             ]);
-            return {
-              ...c,
-              settings: detail.center?.settings,
-              branches: (detail.branches || []).filter(
-                (b) => b.active !== false,
-              ),
-              reviews: Array.isArray(reviews) ? reviews : [],
-            };
+            const count = reviews.length;
+            const sum = reviews.reduce((n, r) => n + r.rating, 0);
+            return detail.branches.map((branch) => ({
+              center,
+              branch,
+              open: openState(branch),
+              schedule: `${branch.days.length === 7 ? "Daily" : branch.days.join(", ")}, ${fmt(toMin(branch.open))} to ${fmt(toMin(branch.close))}`,
+              rating: count ? sum / count : null,
+              count,
+            }));
           }),
         );
-        if (!cancelled) setResult({ key: query, centers: full, error: "" });
-      } catch (e) {
-        if (!cancelled)
-          setResult({ key: query, centers: [], error: e.message });
+
+        if (!cancelled) {
+          setData({
+            cards: groups.flat(),
+            services: s.services,
+            vehicles: v.vehicles,
+          });
+          setStatus("ready");
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(err.message);
+          setStatus("error");
+        }
       }
     })();
 
     return () => {
       cancelled = true;
     };
-  }, [query, token]);
+  }, [token]);
 
-  /* ---------- cards: filtering and sorting live in Car_Card.jsx ---------- */
-  const cards = buildCards(result.centers);
-  const filters = useCardFilters(cards);
+  const { cards, services, vehicles } = data;
+  const fromPrice = services.length
+    ? Math.min(...services.map((s) => s.price))
+    : 0;
+  const text = search.trim().toLowerCase();
+  const shown = cards.filter(
+    (c) =>
+      `${c.center.name} ${c.branch.name} ${c.branch.address}`
+        .toLowerCase()
+        .includes(text) &&
+      (!openOnly || c.open.ok),
+  );
 
-  const handleBooked = (booking, center) => {
+  function handleBooked(booking, center) {
     setSelected(null);
-    setBanner({
-      text:
-        booking.status === "confirmed"
-          ? `Booking confirmed at ${center.name}.`
-          : `Booking request sent to ${center.name}. The center will confirm your slot shortly.`,
-      ref: booking.referenceNumber,
-    });
+    setBanner(
+      `${booking.status === "confirmed" ? "Booking confirmed" : "Booking request sent"} at ${center.name}. Ref ${booking.referenceNumber}.`,
+    );
     window.scrollTo({ top: 0, behavior: "smooth" });
-  };
+  }
 
   return (
-    <div className="cb-root min-h-screen bg-[#0F172A] px-4 py-10 text-[#F0F9FF] md:px-8">
-      <div className="mx-auto max-w-6xl">
-        {banner && (
-          <div className="mb-6 flex items-center justify-between gap-4 rounded-2xl border border-[#22D3EE]/40 bg-[#22D3EE]/10 px-5 py-3.5 text-sm font-bold text-[#22D3EE]">
-            <span>
-              {banner.text}{" "}
-              {banner.ref && (
-                <span className="font-num">Ref {banner.ref}.</span>
-              )}{" "}
-              <Link
-                to="/Owner/Appointment"
-                className="underline hover:text-white"
-              >
-                View my appointments
-              </Link>
-            </span>
-            <button
-              type="button"
-              onClick={() => setBanner(null)}
-              aria-label="Dismiss"
-              className="cursor-pointer text-lg font-bold text-[#94A3B8] hover:text-white"
-            >
-              ✕
-            </button>
-          </div>
-        )}
+    <div className="cb-root text-[#F0F9FF]">
+      {banner && (
+        <div className="mb-5 flex items-start justify-between gap-3 rounded-2xl border border-[#22D3EE]/40 bg-[#22D3EE]/10 p-4 text-sm font-bold text-[#22D3EE]">
+          <span>
+            {banner}{" "}
+            <Link to="/Owner/Appointment" className="underline">
+              View my appointments
+            </Link>
+          </span>
+          <button
+            type="button"
+            onClick={() => setBanner(null)}
+            aria-label="Dismiss"
+            className="cursor-pointer text-[#94A3B8] hover:text-white"
+          >
+            ✕
+          </button>
+        </div>
+      )}
 
-        <h1 className="text-4xl font-black tracking-tight">
-          Find and book a service center
-        </h1>
-        <p className="mb-6 mt-2 text-[#94A3B8]">
-          Pick a branch that is open when you are free, then send your request.
-        </p>
+      <h2 className="text-2xl font-black sm:text-3xl">
+        Find and book a service center
+      </h2>
+      <p className="mb-5 mt-1 text-[#94A3B8]">
+        Pick a branch that is open when you are free, then send your request.
+      </p>
 
-        <CentersToolbar
-          search={search}
-          onSearch={setSearch}
-          filters={filters}
-          vehicles={vehicles}
-          vehicleId={vehicleId}
-          onVehicle={setPickedVehicle}
-          total={cards.length}
+      <div className="mb-6 flex flex-col gap-3 sm:flex-row">
+        <input
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search by center, branch or address"
+          className={input}
         />
-
-        <CentersGrid
-          loading={loading}
-          error={result.error}
-          cards={filters.shown}
-          services={services}
-          onBook={setSelected}
-        />
-
-        {selected && (
-          <BookingModal
-            card={selected}
-            vehicles={vehicles}
-            setVehicles={setVehicles}
-            services={services}
-            initialVehicleId={vehicleId}
-            onClose={() => setSelected(null)}
-            onBooked={handleBooked}
-          />
-        )}
+        <button
+          type="button"
+          aria-pressed={openOnly}
+          onClick={() => setOpenOnly(!openOnly)}
+          className={`${choice(openOnly)} shrink-0 px-5 py-2.5`}
+        >
+          Open now
+        </button>
       </div>
+
+      {status === "loading" && (
+        <p className="py-12 text-center text-[#94A3B8]">
+          Loading service centers...
+        </p>
+      )}
+      {status === "error" && (
+        <p className="rounded-2xl border border-red-500/40 bg-red-500/10 p-6 text-center text-red-300">
+          Could not load the centers. {error}
+        </p>
+      )}
+      {status === "ready" && shown.length === 0 && (
+        <p className="py-12 text-center text-[#94A3B8]">No branches found.</p>
+      )}
+
+      <div className="space-y-4">
+        {shown.map((c) => (
+          <Car_Card
+            key={c.branch._id}
+            card={{ ...c, fromPrice }}
+            onBook={setSelected}
+          />
+        ))}
+      </div>
+
+      {selected && (
+        <BookingModal
+          key={selected.branch._id}
+          card={selected}
+          vehicles={vehicles}
+          services={services}
+          onClose={() => setSelected(null)}
+          onBooked={handleBooked}
+        />
+      )}
     </div>
   );
 };
 
-export default Centers_Booking;
+export default Centers_and_Booking;
