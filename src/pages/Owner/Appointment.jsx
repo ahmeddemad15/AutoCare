@@ -1,10 +1,29 @@
-import React, { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useAuth } from "../../context/Authentication/useAuth";
 
 const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:5000/api";
+const RATED_CACHE_KEY = "autocare_booking_ratings";
+
+const getStoredRatings = () => {
+  try {
+    return JSON.parse(localStorage.getItem(RATED_CACHE_KEY) || "{}");
+  } catch {
+    return {};
+  }
+};
+
+const saveStoredRating = (bookingId, reviewData) => {
+  try {
+    const existing = getStoredRatings();
+    existing[bookingId] = reviewData;
+    localStorage.setItem(RATED_CACHE_KEY, JSON.stringify(existing));
+  } catch {
+    // Ignore storage quota errors
+  }
+};
 
 const Appointment = () => {
-  const { token } = useAuth();
+  const { token, user } = useAuth();
   const [bookings, setBookings] = useState([]);
   const [vehicles, setVehicles] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -22,6 +41,11 @@ const Appointment = () => {
   const [apiError, setApiError] = useState("");
   const [submittingReview, setSubmittingReview] = useState(false);
 
+  const [viewRatingBooking, setViewRatingBooking] = useState(null);
+  const [viewedReview, setViewedReview] = useState(null);
+  const [loadingViewedReview, setLoadingViewedReview] = useState(false);
+
+  const [invoiceBooking, setInvoiceBooking] = useState(null);
   const [actionLoading, setActionLoading] = useState(false);
 
   const ratingLabels = {
@@ -76,7 +100,7 @@ const Appointment = () => {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [getAuthHeaders]);
 
   useEffect(() => {
     void fetchData();
@@ -98,6 +122,17 @@ const Appointment = () => {
     return timeSlot ? `${datePart} at ${timeSlot}` : datePart;
   };
 
+  const formatFullDate = (isoString) => {
+    if (!isoString) return "N/A";
+    const d = new Date(isoString);
+    if (Number.isNaN(d.getTime())) return String(isoString);
+    return d.toLocaleDateString("en-US", {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+    });
+  };
+
   const formatServicesText = (services = []) => {
     if (!Array.isArray(services) || services.length === 0) return "Service";
     return services.map((s) => s.name || s).join(", ");
@@ -110,6 +145,63 @@ const Appointment = () => {
     setErrors({});
     setApiError("");
     setIsRateOpen(true);
+  };
+
+  const openViewRatingModal = async (booking) => {
+    setViewRatingBooking(booking);
+    setViewedReview(null);
+
+    if (booking.review && typeof booking.review === "object") {
+      setViewedReview({
+        rating: booking.review.rating,
+        comment: booking.review.comment || "",
+      });
+      return;
+    }
+
+    const cached = getStoredRatings()[booking._id];
+    if (cached) {
+      setViewedReview(cached);
+      return;
+    }
+
+    const centerId = booking.center?._id || booking.center;
+    if (!centerId) return;
+
+    setLoadingViewedReview(true);
+    try {
+      const res = await fetch(`${API_BASE}/reviews?center=${centerId}`, {
+        headers: getAuthHeaders(),
+      });
+      if (res.ok) {
+        const reviewsList = await res.json();
+        const currentUserId = String(
+          user?._id || user?.id || booking.user?._id || booking.user || "",
+        );
+        const matchedReview = Array.isArray(reviewsList)
+          ? reviewsList.find(
+              (r) =>
+                String(r.booking?._id || r.booking || "") ===
+                  String(booking._id) ||
+                (currentUserId &&
+                  String(r.user?._id || r.user || "") === currentUserId),
+            )
+          : null;
+
+        if (matchedReview) {
+          const formatted = {
+            rating: matchedReview.rating,
+            comment: matchedReview.comment || "",
+          };
+          saveStoredRating(booking._id, formatted);
+          setViewedReview(formatted);
+        }
+      }
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setLoadingViewedReview(false);
+    }
   };
 
   const validateRateForm = () => {
@@ -134,13 +226,14 @@ const Appointment = () => {
 
     setSubmittingReview(true);
     try {
+      const trimmedComment = reviewText.trim();
       const res = await fetch(`${API_BASE}/reviews`, {
         method: "POST",
         headers: getAuthHeaders(),
         body: JSON.stringify({
           booking: selectedBooking._id,
           rating: ratingValue,
-          comment: reviewText.trim(),
+          comment: trimmedComment,
         }),
       });
 
@@ -148,6 +241,11 @@ const Appointment = () => {
       if (!res.ok) {
         throw new Error(data.message || "Could not submit review.");
       }
+
+      saveStoredRating(selectedBooking._id, {
+        rating: data.rating ?? ratingValue,
+        comment: data.comment ?? trimmedComment,
+      });
 
       setIsRateOpen(false);
       await fetchData();
@@ -380,15 +478,21 @@ const Appointment = () => {
                   <>
                     <button
                       type="button"
-                      onClick={() => window.print()}
+                      onClick={() => setInvoiceBooking(booking)}
                       className="px-3.5 py-2 rounded-xl bg-[#1e2f4d] hover:border-[#38BDF8] border border-[#243c63] text-[#F0F9FF] text-xs font-bold transition-all cursor-pointer"
                     >
                       Invoice
                     </button>
                     {booking.isRated ? (
-                      <span className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-yellow-400/10 border border-yellow-400/30 text-yellow-300 text-xs font-extrabold">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void openViewRatingModal(booking);
+                        }}
+                        className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-yellow-400/10 hover:bg-yellow-400/20 border border-yellow-400/30 hover:border-yellow-400/60 text-yellow-300 text-xs font-extrabold transition-all cursor-pointer"
+                      >
                         ★ Rated
-                      </span>
+                      </button>
                     ) : (
                       <button
                         type="button"
@@ -415,6 +519,353 @@ const Appointment = () => {
         </div>
       );
     });
+  };
+
+  const renderViewedRatingContent = () => {
+    if (loadingViewedReview) {
+      return (
+        <div className="py-6 text-center text-sm font-semibold text-[#94A3B8]">
+          Loading your rating...
+        </div>
+      );
+    }
+
+    if (!viewedReview) {
+      return (
+        <div className="p-4 rounded-2xl bg-[#0F172A] border border-[#243c63] text-xs text-[#94A3B8]">
+          You have already rated this visit. Full review details can also be
+          viewed or edited from My reviews.
+        </div>
+      );
+    }
+
+    const starsGiven = Number(viewedReview.rating || 0);
+
+    return (
+      <div className="space-y-4">
+        <div className="p-4 rounded-2xl bg-[#0F172A] border border-[#243c63] space-y-2">
+          <span className="block text-xs font-bold text-[#94A3B8]">
+            Rating given
+          </span>
+          <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1 text-2xl">
+              {[1, 2, 3, 4, 5].map((star) => (
+                <span
+                  key={star}
+                  className={
+                    star <= starsGiven ? "text-yellow-400" : "text-[#94A3B8]/40"
+                  }
+                >
+                  {star <= starsGiven ? "★" : "☆"}
+                </span>
+              ))}
+            </div>
+            {starsGiven > 0 && (
+              <span className="text-sm font-extrabold text-[#F0F9FF] ml-1">
+                {starsGiven}/5 — {ratingLabels[starsGiven]}
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className="p-4 rounded-2xl bg-[#0F172A] border border-[#243c63] space-y-1.5">
+          <span className="block text-xs font-bold text-[#94A3B8]">
+            Your comment
+          </span>
+          <p className="text-sm text-[#F0F9FF] whitespace-pre-line">
+            {viewedReview.comment
+              ? viewedReview.comment
+              : "No written comment provided."}
+          </p>
+        </div>
+      </div>
+    );
+  };
+
+  const renderViewRatingModal = () => {
+    if (!viewRatingBooking) return null;
+
+    return (
+      <div className="fixed inset-0 z-50 bg-[#080d1a]/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="bg-[#142037] border border-[#243c63] text-[#F0F9FF] rounded-3xl max-w-lg w-full p-6 md:p-7 shadow-2xl space-y-5">
+          <div className="flex items-center justify-between">
+            <h3 className="text-2xl font-black">Your visit rating</h3>
+            <button
+              type="button"
+              onClick={() => setViewRatingBooking(null)}
+              className="px-3.5 py-1.5 rounded-xl bg-[#1e2f4d] border border-[#243c63] text-[#F0F9FF] hover:border-[#38BDF8] text-xs font-bold cursor-pointer"
+            >
+              Close
+            </button>
+          </div>
+
+          <div className="p-4 rounded-2xl bg-[#0F172A] border border-[#243c63] space-y-1">
+            <h4 className="text-sm font-extrabold text-[#F0F9FF]">
+              {viewRatingBooking.center?.name || "Service Center"}
+            </h4>
+            <p className="text-xs text-[#94A3B8]">
+              {viewRatingBooking.branch?.name
+                ? `${viewRatingBooking.branch.name}. `
+                : ""}
+              {formatServicesText(viewRatingBooking.services)} for{" "}
+              {viewRatingBooking.vehicle?.name || "Vehicle"}
+              {viewRatingBooking.vehicle?.plate
+                ? ` (${viewRatingBooking.vehicle.plate})`
+                : ""}
+              .
+            </p>
+            <p className="text-xs text-[#94A3B8]">
+              {formatBookingDateTime(
+                viewRatingBooking.appointmentDate,
+                viewRatingBooking.timeSlot,
+              )}
+              {viewRatingBooking.referenceNumber
+                ? `, ref ${viewRatingBooking.referenceNumber}`
+                : ""}
+            </p>
+          </div>
+
+          {renderViewedRatingContent()}
+
+          <div className="flex justify-end pt-1">
+            <button
+              type="button"
+              onClick={() => setViewRatingBooking(null)}
+              className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#38BDF8] to-[#1D4ED8] text-white text-sm font-extrabold shadow-lg shadow-blue-700/30 hover:brightness-110 transition-all cursor-pointer"
+            >
+              Done
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const renderInvoiceModal = () => {
+    if (!invoiceBooking) return null;
+
+    const servicesList = Array.isArray(invoiceBooking.services)
+      ? invoiceBooking.services
+      : [];
+    const estimatedTotal = Number(invoiceBooking.estimatedTotal || 0);
+    const finalTotal = Number(
+      invoiceBooking.finalAmountPaid ?? invoiceBooking.estimatedTotal ?? 0,
+    );
+    const invoiceNumber =
+      invoiceBooking.referenceNumber ||
+      `INV-${String(invoiceBooking._id || "")
+        .slice(-6)
+        .toUpperCase()}`;
+
+    return (
+      <div className="fixed inset-0 z-50 bg-[#080d1a]/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="bg-[#142037] border border-[#243c63] text-[#F0F9FF] rounded-3xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 md:p-8 shadow-2xl space-y-6">
+          <div className="flex items-start justify-between gap-4 border-b border-[#243c63] pb-5">
+            <div>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h3 className="text-2xl font-black tracking-tight">
+                  Service Invoice
+                </h3>
+                <span className="inline-flex items-center px-3 py-0.5 text-[11px] font-extrabold rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/35">
+                  Paid
+                </span>
+              </div>
+              <p className="text-xs font-semibold text-[#94A3B8] mt-1">
+                Invoice #{invoiceNumber}
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setInvoiceBooking(null)}
+              className="px-3.5 py-1.5 rounded-xl bg-[#1e2f4d] border border-[#243c63] text-[#F0F9FF] hover:border-[#38BDF8] text-xs font-bold cursor-pointer"
+            >
+              Close
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="p-4 rounded-2xl bg-[#0F172A] border border-[#243c63] space-y-1.5">
+              <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#38BDF8]">
+                Service Center
+              </span>
+              <h4 className="text-sm font-extrabold text-[#F0F9FF]">
+                {invoiceBooking.center?.name || "Service Center"}
+              </h4>
+              {invoiceBooking.branch?.name && (
+                <p className="text-xs text-[#94A3B8]">
+                  Branch: {invoiceBooking.branch.name}
+                </p>
+              )}
+              {(invoiceBooking.branch?.address ||
+                invoiceBooking.center?.address) && (
+                <p className="text-xs text-[#94A3B8]">
+                  {invoiceBooking.branch?.address ||
+                    invoiceBooking.center?.address}
+                </p>
+              )}
+              {(invoiceBooking.branch?.phone ||
+                invoiceBooking.center?.phone) && (
+                <p className="text-xs text-[#94A3B8]">
+                  Phone:{" "}
+                  {invoiceBooking.branch?.phone || invoiceBooking.center?.phone}
+                </p>
+              )}
+            </div>
+
+            <div className="p-4 rounded-2xl bg-[#0F172A] border border-[#243c63] space-y-1.5">
+              <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#22D3EE]">
+                Vehicle & Visit Details
+              </span>
+              <h4 className="text-sm font-extrabold text-[#F0F9FF]">
+                {invoiceBooking.vehicle?.name || "Vehicle"}
+                {invoiceBooking.vehicle?.plate
+                  ? ` (${invoiceBooking.vehicle.plate})`
+                  : ""}
+              </h4>
+              {(invoiceBooking.vehicle?.make ||
+                invoiceBooking.vehicle?.model ||
+                invoiceBooking.vehicle?.year) && (
+                <p className="text-xs text-[#94A3B8]">
+                  {[
+                    invoiceBooking.vehicle?.make,
+                    invoiceBooking.vehicle?.model,
+                    invoiceBooking.vehicle?.year,
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                </p>
+              )}
+              <p className="text-xs text-[#94A3B8]">
+                Appointment:{" "}
+                {formatBookingDateTime(
+                  invoiceBooking.appointmentDate,
+                  invoiceBooking.timeSlot,
+                )}
+              </p>
+              {invoiceBooking.completedAt && (
+                <p className="text-xs text-[#94A3B8]">
+                  Completed on: {formatFullDate(invoiceBooking.completedAt)}
+                </p>
+              )}
+              {invoiceBooking.contactPhone && (
+                <p className="text-xs text-[#94A3B8]">
+                  Customer phone: {invoiceBooking.contactPhone}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            <h4 className="text-xs font-extrabold uppercase tracking-wider text-[#94A3B8]">
+              Purchased Services ({servicesList.length})
+            </h4>
+
+            <div className="rounded-2xl bg-[#0F172A] border border-[#243c63] overflow-hidden">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-[#243c63] text-xs font-bold text-[#94A3B8]">
+                    <th className="py-3 px-4">#</th>
+                    <th className="py-3 px-4">Service</th>
+                    <th className="py-3 px-4 text-right">Price</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#243c63]/60 text-sm">
+                  {servicesList.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={3}
+                        className="py-4 px-4 text-center text-xs text-[#94A3B8]"
+                      >
+                        General service package
+                      </td>
+                    </tr>
+                  ) : (
+                    servicesList.map((service, index) => {
+                      const serviceName =
+                        typeof service === "string"
+                          ? service
+                          : service.name || "Service";
+                      const serviceDesc =
+                        typeof service === "object" && service.description
+                          ? service.description
+                          : "";
+                      const rawPrice =
+                        typeof service === "object"
+                          ? (service.price ?? service.cost ?? service.fee)
+                          : null;
+                      const hasPrice =
+                        rawPrice !== null &&
+                        rawPrice !== undefined &&
+                        !Number.isNaN(Number(rawPrice));
+
+                      return (
+                        <tr key={service._id || `${serviceName}-${index}`}>
+                          <td className="py-3.5 px-4 text-xs font-bold text-[#94A3B8] align-top">
+                            {index + 1}
+                          </td>
+                          <td className="py-3.5 px-4 align-top">
+                            <div className="font-bold text-[#F0F9FF]">
+                              {serviceName}
+                            </div>
+                            {serviceDesc && (
+                              <p className="text-xs text-[#94A3B8] mt-0.5">
+                                {serviceDesc}
+                              </p>
+                            )}
+                          </td>
+                          <td className="py-3.5 px-4 text-right font-extrabold text-[#F0F9FF] whitespace-nowrap align-top">
+                            {hasPrice
+                              ? `${Number(rawPrice).toLocaleString()} EGP`
+                              : "Included"}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {invoiceBooking.problemDescription && (
+            <div className="p-4 rounded-2xl bg-[#0F172A] border border-[#243c63] space-y-1">
+              <span className="text-xs font-extrabold text-[#94A3B8]">
+                Service Notes
+              </span>
+              <p className="text-xs text-[#F0F9FF]">
+                {invoiceBooking.problemDescription}
+              </p>
+            </div>
+          )}
+
+          <div className="p-4 rounded-2xl bg-[#0F172A] border border-[#243c63] space-y-2">
+            {estimatedTotal > 0 && estimatedTotal !== finalTotal && (
+              <div className="flex items-center justify-between text-xs font-semibold text-[#94A3B8]">
+                <span>Initial estimate</span>
+                <span>{estimatedTotal.toLocaleString()} EGP</span>
+              </div>
+            )}
+            <div className="flex items-center justify-between text-base font-black text-[#F0F9FF]">
+              <span>Total Paid</span>
+              <span className="text-[#22D3EE]">
+                {finalTotal.toLocaleString()} EGP
+              </span>
+            </div>
+          </div>
+
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={() => setInvoiceBooking(null)}
+              className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#38BDF8] to-[#1D4ED8] text-white text-sm font-extrabold shadow-lg shadow-blue-700/30 hover:brightness-110 transition-all cursor-pointer"
+            >
+              Done
+            </button>
+          </div>
+        </div>
+      </div>
+    );
   };
 
   return (
@@ -541,6 +992,9 @@ const Appointment = () => {
         </div>
 
         <div className="space-y-4">{renderBookingsList()}</div>
+
+        {renderInvoiceModal()}
+        {renderViewRatingModal()}
 
         {isRateOpen && selectedBooking && (
           <div className="fixed inset-0 z-50 bg-[#080d1a]/80 backdrop-blur-sm flex items-center justify-center p-4">
