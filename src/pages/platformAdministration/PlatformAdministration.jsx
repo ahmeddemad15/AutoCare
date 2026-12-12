@@ -73,7 +73,7 @@ function PlatformAdministration() {
   const handleApprove = (id) =>
     handleDecision(id, approveCenterRequest, "approved");
   const handleDecline = (id) =>
-    handleDecision(id, declineCenterRequest, "declined");
+    handleDecision(id, declineCenterRequest, "declined and removed");
 
   return (
     <main className="min-h-screen pb-16">
