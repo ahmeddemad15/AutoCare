@@ -1,4 +1,4 @@
-import { Routes, Route, Navigate } from "react-router-dom";
+import { Routes, Route, Navigate, useMatch } from "react-router-dom";
 
 import CenterLayout from "../../layouts/CenterLayout";
 import DashboardHome from "./DashboardHome";
@@ -9,6 +9,7 @@ import ProfilePage from "./ProfilePage";
 import useCenterData from "./useCenterData";
 
 const CenterPortalContent = () => {
+  const isBookingsPage = useMatch("/center-portal/bookings");
   const {
     centerInfo,
     bookings,
@@ -16,17 +17,15 @@ const CenterPortalContent = () => {
     isLoading,
     error,
     actionError,
-    busyBookingId,
     retry,
-    confirmBooking,
-    rejectBooking,
-    completeBooking,
     updateCenterInfo,
   } = useCenterData();
 
   // Decide what to show inside the layout: loading, error, or the real pages
   let content;
-  if (isLoading) {
+  if (isBookingsPage) {
+    content = <BookingsPage />;
+  } else if (isLoading) {
     content = (
       <p className="animate-pulse py-20 text-center font-bold text-(--cp-muted)">
         Loading center data...
@@ -60,15 +59,7 @@ const CenterPortalContent = () => {
         />
         <Route
           path="bookings"
-          element={
-            <BookingsPage
-              bookings={bookings}
-              busyBookingId={busyBookingId}
-              confirmBooking={confirmBooking}
-              rejectBooking={rejectBooking}
-              completeBooking={completeBooking}
-            />
-          }
+          element={<BookingsPage />}
         />
         <Route path="services" element={<ServicesPage />} />
         <Route path="settings" element={<SettingsPage />} />

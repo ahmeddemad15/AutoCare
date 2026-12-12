@@ -55,6 +55,28 @@ export function updateCenterSettings(token, centerId, changes) {
   });
 }
 
+export function getCenterBookings(token) {
+  return request("/bookings/center", { token });
+}
+
+export function updateCenterBookingStatus(token, bookingId, changes) {
+  return request(
+    `/bookings/center/${encodeURIComponent(bookingId)}/status`,
+    { method: "PATCH", token, body: changes },
+  );
+}
+
+export function createBookingInvoice(token, bookingId, amount, description) {
+  return request("/invoices", {
+    method: "POST",
+    token,
+    body: {
+      bookingId,
+      items: [{ name: description || "Service invoice", price: amount }],
+    },
+  });
+}
+
 export function getBranches(token, centerId) {
   return request(centerResourcePath(centerId, "branches"), { token });
 }
